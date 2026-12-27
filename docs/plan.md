@@ -869,7 +869,7 @@ Where this section and a task above differ, this section wins.
 
 ### Task 3: units
 - `max` in `units.csv` is the larger of 100 and three times the highest value, rounded up. The first rule gave four all-zero tests a range of 0 to 0.
-- Troponin I (`89579-7`) has a `max` of 100000, set by hand. `min` is 0 except for bone density (`38265-5`), which can be negative.
+- Troponin I (`89579-7`) has a `max` of 100000, set by hand. `min` is 0 except for bone density (`38265-5`) and the weight difference around dialysis (`74006-8`, -100), which can be negative.
 - `name` is the most common description of the code, and `norm_labs.test_name` uses it for listed tests.
 - A rejected row logs only its rejection. A kept row can still be both repaired and flagged.
 - All cases of the table test share one load, because each load takes about 0.3 seconds.
@@ -879,7 +879,32 @@ Where this section and a task above differ, this section wins.
 - A row with a blank or unusable name is kept with a blank `drug_name`, no ingredient, and the flag `drug_not_recognised`.
 - The log does not repeat an unknown name. The report in Task 8 can find it by joining `row_log.row_no` to `norm_medications`.
 
+### Task 5: privacy
+- **Age** is worked out by our own macro `age_on(birth, event)`: the difference in years, minus 1 if the event's month and day come before the birthday's. DuckDB's `date_sub` makes someone born on 29 February a year older on 28 February, a day early.
+- **Reaching 90** is checked on every date we know: the death date, the patient's own latest date, and, if no death is recorded, the newest event date in the whole dataset. The first rule missed patients with records after they turned 90.
+- A patient's own latest date includes stop dates, because the release shows them too.
+- A blank birth date gives a blank age. DuckDB's `least(NULL, 90)` is 90, so the cap is written as a `CASE`.
+- **`export_release(con, path)`** copies only the tables and columns in `RELEASE_COLUMNS` into the main schema of a new file and keeps the row order. It raises `InputError` if the file already exists.
+- **The key file** holds 64 hexadecimal characters. Anything else raises `InputError`, and the file is never replaced, because a new key would change every fake ID.
+- Small groups: `sex` and `ethnicity` groups under 10 are blanked, as well as race.
+- `MIN_GROUP` is defined once, in `privacy.py`. `guard.py` imports it.
+- The fake ID function is registered once per build, called once per distinct ID and then removed. The tables that link real to fake IDs are dropped at the end of each build.
+- Columns are always listed by name. `SELECT *` once let the raw `ETHNICITY` replace the protected `ethnicity`, because SQL names ignore capitals.
+- Tests share a session-wide `released` fixture, and `make_released(extra)` builds one with extra rows.
+
+### Task 6: questions and the Gate
+- Drug names are compared without capitals or outer spaces. The `Question` model cleans the name, so every filter gets the same one.
+- A lab question on an unknown or unlisted test gets the same refusal as any small group.
+- `clinic/query.py` lists the steps to add a filter. A field without a filter stops with an error, so it is never ignored.
+- `queries.rule` is empty for an answered question. `Gate.close()` closes only the log, because the caller opened the database.
+- `Gate.ask` can be called from several threads.
+
 ### What later tasks need to know
 - Task 7: `row_accounting` can compare against `file_counts.rows_in`, which no longer depends on DuckDB.
 - Task 8: `verify` must skip blank lines and leave out broken rows, as `load` does. The supplied data has neither.
+- Task 7: no table links real to fake IDs any more. For `unique_fake_ids`, compare the number of distinct original IDs with the number of distinct fake IDs.
+- Task 8: export to a path that does not exist yet, and close both the `Gate` and its database connection before publishing. `load_question` raises pydantic's `ValidationError` for a bad question file, so the command line must turn it into a clear message.
+- Task 11: the new rule goes into `Gate.broken_rule`. `answered_patients` holds one group per answered question, including repeated questions.
+- Task 12: section 5 of `docs/design.md` quotes an old number of patients with a blanked birth date. Delete it and do not write a new one, because two totals that are close together show a small group.
+- Task 12: copy this limit into `docs/design.md`. Blanking the birth date does not fully hide that a patient is over 90, because an earlier age plus the gap in dates still shows it. Researchers never see rows, so the API does not reveal it.
 - Task 12: add `unreadable_row` and the stop on lost rows to the cleaning rules in `docs/design.md`.
