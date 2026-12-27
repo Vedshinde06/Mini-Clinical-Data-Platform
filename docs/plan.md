@@ -848,3 +848,38 @@ Update the demo test to expect numbers 1 to 9. Case 8 asks the research question
 ## If time runs short
 
 Skip Task 13 first. In Task 11, keep the comparison but drop saving history between restarts. Tasks 1 to 10 are required.
+
+---
+
+## Changes during the build
+
+Where this section and a task above differ, this section wins.
+
+### All tasks
+- DuckDB 2.0 has no `con.sql(...).fetchone()`, and `con.execute(...).fetchone()` keeps the connection busy. Use `fetchall()`. The expected values in the tests stay the same.
+
+### Task 1: ingestion
+- **We count the lines ourselves.** `scan_lines(path) -> (last line, blank lines)` reads the file without DuckDB. `rows_in` is every line except the header and blank lines.
+- **Lost rows stop the run.** If good rows plus broken rows is not `rows_in`, `load` raises `InputError`. Before this, an unclosed quotation mark made rows vanish with little or nothing logged.
+- **Mixed line endings stop the run**, with a message that asks for one kind of line ending.
+- A blank line is not a row. It is not logged, and the line numbers after it stay correct.
+- `reject_errors.line` already counts the header and blank lines, so it equals `row_no`. Broken lines are crossed out with a join instead of the formula in Step 6.
+- New rule `unreadable_row`, rejected: a broken row whose errors are not only about too few or too many columns.
+- `numpy>=2,<3` in `requirements.txt`, so pip can choose a version that suits the user's Python.
+
+### Task 3: units
+- `max` in `units.csv` is the larger of 100 and three times the highest value, rounded up. The first rule gave four all-zero tests a range of 0 to 0.
+- Troponin I (`89579-7`) has a `max` of 100000, set by hand. `min` is 0 except for bone density (`38265-5`), which can be negative.
+- `name` is the most common description of the code, and `norm_labs.test_name` uses it for listed tests.
+- A rejected row logs only its rejection. A kept row can still be both repaired and flagged.
+- All cases of the table test share one load, because each load takes about 0.3 seconds.
+
+### Task 4: drug names
+- `drug_brands.csv`: Estrostep Fe gives `norethindrone` and Natazia gives `estradiol`, without `acetate` and `valerate`, because salts are removed everywhere else.
+- A row with a blank or unusable name is kept with a blank `drug_name`, no ingredient, and the flag `drug_not_recognised`.
+- The log does not repeat an unknown name. The report in Task 8 can find it by joining `row_log.row_no` to `norm_medications`.
+
+### What later tasks need to know
+- Task 7: `row_accounting` can compare against `file_counts.rows_in`, which no longer depends on DuckDB.
+- Task 8: `verify` must skip blank lines and leave out broken rows, as `load` does. The supplied data has neither.
+- Task 12: add `unreadable_row` and the stop on lost rows to the cleaning rules in `docs/design.md`.
