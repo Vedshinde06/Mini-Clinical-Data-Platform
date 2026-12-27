@@ -91,12 +91,13 @@ def unique_fake_ids(con: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def drug_match(con: duckdb.DuckDBPyConnection, question: Question) -> list[str]:
-    """Return the drug name column if a prescription names the question's drug but does not have that ingredient."""
+    """Return the drug name column if a prescription names the question's drug but none of its ingredients does."""
     if question.drug is None:
         return []
+    # "ethinyl estradiol" also contains "estradiol", but it is a different ingredient and was not missed
     missed = con.execute("""
         SELECT row_no FROM norm_medications WHERE contains(lower(DESCRIPTION), $drug)
-        EXCEPT SELECT row_no FROM med_ingredients WHERE ingredient = $drug
+        EXCEPT SELECT row_no FROM med_ingredients WHERE contains(ingredient, $drug)
     """, {"drug": question.drug}).fetchall()
     return ["medications.DESCRIPTION"] if missed else []
 
@@ -115,12 +116,13 @@ def bad_key_columns(con: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def save_identities(con: duckdb.DuckDBPyConnection) -> None:
-    """Create identities: each phrase to look for. A single name without a digit is not certain: it may be a word."""
+    """Create identities: each phrase to look for. One that may be ordinary words, such as "unknown", is not certain."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE identities AS
         WITH phrases AS (
-            SELECT DISTINCT words(value) AS phrase, NOT single_name OR regexp_matches(value, '[0-9]') AS certain,
-                   single_name AND certain AS name_with_digit
+            SELECT DISTINCT words(value) AS phrase, regexp_matches(phrase, '[0-9]') AS has_digit,
+                   has_digit OR (contains(phrase, ' ') AND NOT single_name) AS certain,
+                   single_name AND has_digit AS name_with_digit
             FROM ({IDENTITY_VALUES})
         )
         SELECT phrase, split_part(phrase, ' ', 1) AS first_word, certain FROM phrases
@@ -153,14 +155,14 @@ def find_identities(con: duckdb.DuckDBPyConnection, certain: bool) -> list[str]:
 
 
 def leak_scan(con: duckdb.DuckDBPyConnection, output_texts: dict[str, str]) -> CheckResult:
-    """Fail if a real identity is found anywhere. A name that may be an ordinary word is only a warning."""
+    """Fail if a real identity is found anywhere. A value that may be an ordinary word is only a warning."""
     con.execute(CREATE_WORDS)
     save_identities(con)
     save_texts(con, output_texts)
     leaks = bad_key_columns(con) + find_identities(con, certain=True)
     possible = find_identities(con, certain=False)
     con.execute("DROP TABLE identities; DROP TABLE texts")
-    detail = f"may hold a name: {', '.join(possible)}" if possible and not leaks else ", ".join(leaks)
+    detail = f"may hold a name or an ID: {', '.join(possible)}" if possible and not leaks else ", ".join(leaks)
     return CheckResult("leak_scan", not leaks, detail)
 
 

@@ -5,15 +5,19 @@ from pathlib import Path
 import pytest
 
 from clinic.check import run_checks
-from clinic.query import Question, load_question
-from clinic.sample_data import condition, lab, patient
+from clinic.privacy import fake_id
+from clinic.query import Question, load_question, matching_patients
+from clinic.sample_data import condition, lab, medication, patient, patient_id
+from conftest import TEST_KEY
 
 RESEARCH = load_question(Path(__file__).parent.parent / "questions" / "metformin_hba1c.json")
 SAMPLE_SSN = "000-00-0003"                                         # patient 3
 CHECKS = ["row_accounting", "known_patients", "one_unit_per_test", "unique_fake_ids", "drug_match",
           "date_shift_same_answer", "leak_scan"]
 EXTRA = {
-    "patients": [patient(50, Id="2"), patient(51, FIRST="Rowena", LAST="Marlowe", MAIDEN="Li5")],
+    "patients": [patient(50, Id="2"),
+                 patient(51, FIRST="Rowena", LAST="Marlowe", MAIDEN="Li5", ADDRESS="Old Mill House, Sample Lane"),
+                 patient(52, LAST="Van Dune")],
     "conditions": [condition(50, PATIENT="2", CODE="X2", DESCRIPTION="type 2 diabetes")],
     "observations": [lab(1, PATIENT="unknown-patient-77"),         # rejected
                      lab(2), lab(2),                               # one is removed
@@ -101,6 +105,7 @@ def test_damage_is_caught(checks, damage, failing, place):
     f"ssn {SAMPLE_SSN}",
     "called Rowena  Marlowe",                       # a full name without digits, with two spaces
     "born Li5",                                     # a short name, but it contains a digit
+    "lives at Old Mill House, Sample Lane, today",  # an address without a digit
 ])
 def test_identity_in_a_text_column_fails(checks, text):
     found = failed(checks(write_in_labs(text)))
@@ -123,6 +128,11 @@ def test_name_without_digits_is_only_a_warning(checks):
     assert leak_scan.passed and "labs.value_text" in leak_scan.detail and "Marlowe" not in leak_scan.detail
 
 
+def test_name_of_two_words_is_only_a_warning(checks):
+    [leak_scan] = [check for check in checks(write_in_labs("the Van Dune sign")) if check.name == "leak_scan"]
+    assert leak_scan.passed and "labs.value_text" in leak_scan.detail
+
+
 def test_leak_in_report_text(checks):
     assert failed(checks(texts={"report.md": f"x {SAMPLE_SSN} y"})) == {"leak_scan": "report.md"}
     assert failed(checks(texts={"report.md": "x 000-00-9999 y"})) == {}
@@ -130,3 +140,22 @@ def test_leak_in_report_text(checks):
 
 def test_question_without_a_drug(checks):
     assert failed(checks(question=Question(diagnosis="44054006"))) == {}
+
+
+def test_placeholder_is_only_a_warning(make_released):
+    unknown = [patient(n, PASSPORT="unknown", RACE="unknown") for n in range(60, 70)]            # 10 patients, a group
+    released = make_released({"patients": unknown})
+    results = run_checks(released, RESEARCH, {})
+    assert failed(results) == {}
+    assert "patients.race_group" in results[-1].detail and "unknown" not in results[-1].detail
+
+
+def test_drug_whose_name_is_part_of_another_drug(make_released):
+    released = make_released({"medications": [
+        *(medication(n, DESCRIPTION="Ethinyl Estradiol 0.02 MG Oral Tablet") for n in (1, 2, 3)),
+        *(medication(n, DESCRIPTION="Estradiol 1 MG Oral Tablet") for n in (4, 5)),
+    ]})
+    question = Question(drug="estradiol")
+    assert failed(run_checks(released, question, {})) == {}
+    assert matching_patients(released, question, "release") == {
+        fake_id(TEST_KEY, "patient", patient_id(n)) for n in (4, 5)}
