@@ -1,0 +1,7 @@
+loinc,from_unit,to_unit,factor,offset,decimals,kind
+*,[iU]/L,U/L,1,0,,spelling
+*,K/uL,10*3/uL,1,0,,spelling
+33914-3,mL/min,mL/min/{1.73_m2},1,0,,label
+4548-4,mmol/mol,%,0.09148,2.152,1,convert
+10834-0,g/L,g/dL,0.1,0,2,convert
+2885-2,g/L,g/dL,0.1,0,2,convert
