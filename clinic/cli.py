@@ -1,15 +1,18 @@
-"""The command line: run and verify."""
+"""The command line: run, verify and serve."""
 
 import argparse
+import socket
 import sys
 from datetime import date
 from pathlib import Path
 
 import duckdb
+import uvicorn
 
+from clinic.api import create_app
 from clinic.errors import InputError
 from clinic.ingest import find_files
-from clinic.pipeline import read_question, run
+from clinic.pipeline import find_release, read_question, run
 from clinic.privacy import MIN_GROUP
 from clinic.query import matching_patients
 from clinic.report import answer_text
@@ -17,6 +20,7 @@ from clinic.verify import NotSupported, recompute
 
 PROJECT = Path(__file__).parent.parent
 KEY_FILE = PROJECT / "secrets" / "key.txt"
+HOST = "127.0.0.1"        # this computer only, because the API has no login
 
 
 def run_command(args: argparse.Namespace) -> int:
@@ -38,9 +42,7 @@ def run_command(args: argparse.Namespace) -> int:
 def verify_command(args: argparse.Namespace) -> int:
     """Compare the published release with an independent recalculation. Never print two counts that differ."""
     question = read_question(args.question)
-    database = args.out / "release" / "research.duckdb"
-    if not database.is_file():
-        raise InputError("Nothing is published yet. Use the run command first.")
+    database = find_release(args.out) / "research.duckdb"
     find_files(args.data)                                          # explains a wrong folder
     with duckdb.connect(str(database), read_only=True) as con:
         published = len(matching_patients(con, question))
@@ -55,11 +57,25 @@ def verify_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def serve_command(args: argparse.Namespace) -> int:
+    """Start the API and keep it running until Ctrl+C. Requests are not printed, because they may hold anything."""
+    try:
+        listener = socket.create_server((HOST, args.port))
+    except (OSError, OverflowError):
+        raise InputError(f"Port {args.port} is not free. Choose another one with --port.") from None
+    with listener:
+        app = create_app(args.out)
+        print(f"The API is ready. Open http://{HOST}:{args.port}/docs and press Ctrl+C to stop.", flush=True)
+        uvicorn.Server(uvicorn.Config(app, log_level="critical")).run(sockets=[listener])
+    return 0
+
+
 def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     """Return the command and its options."""
-    shared = argparse.ArgumentParser(add_help=False)
+    release = argparse.ArgumentParser(add_help=False)
+    release.add_argument("--out", type=Path, default=PROJECT / "out", help="the folder for the release")
+    shared = argparse.ArgumentParser(add_help=False, parents=[release])
     shared.add_argument("--data", type=Path, required=True, help="the folder with the four CSV files")
-    shared.add_argument("--out", type=Path, default=PROJECT / "out", help="the folder for the release")
     shared.add_argument("--question", type=Path, default=PROJECT / "questions" / "metformin_hba1c.json",
                         help="the file with the research question")
     parser = argparse.ArgumentParser(prog="clinic", description="Mini Clinical Data Platform")
@@ -69,6 +85,9 @@ def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     run_parser.set_defaults(action=run_command)
     verify_parser = commands.add_parser("verify", parents=[shared], help="check the answer with a second program")
     verify_parser.set_defaults(action=verify_command)
+    serve_parser = commands.add_parser("serve", parents=[release], help="start the query API on this computer")
+    serve_parser.add_argument("--port", type=int, default=8000, help="the port of the API")
+    serve_parser.set_defaults(action=serve_command)
     return parser.parse_args(argv)
 
 

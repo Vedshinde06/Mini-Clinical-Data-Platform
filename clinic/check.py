@@ -116,7 +116,7 @@ def bad_key_columns(con: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def save_identities(con: duckdb.DuckDBPyConnection) -> None:
-    """Create identities: each phrase to look for. One that may be ordinary words, such as "unknown", is not certain."""
+    """Create identities: each phrase to look for. One that may be an ordinary word is not certain."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE identities AS
         WITH phrases AS (

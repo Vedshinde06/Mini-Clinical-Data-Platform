@@ -102,6 +102,14 @@ def delete_left_overs(out_dir: Path) -> None:
         delete_working_folder(renamed)
 
 
+def find_release(out_dir: Path) -> Path:
+    """Return the folder of the published release, or explain that there is none yet."""
+    release = out_dir / "release"
+    if not (release / "research.duckdb").is_file():
+        raise InputError("Nothing is published yet. Use the run command first.")
+    return release
+
+
 def ask(release: Path, question: Question) -> Answer:
     """Ask the research question through a new Gate, so it is the first question in the log of this release."""
     with duckdb.connect(str(release / "research.duckdb"), read_only=True) as con:

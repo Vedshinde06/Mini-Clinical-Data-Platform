@@ -75,10 +75,17 @@ def test_question_file_is_the_research_question():
     {"lab": {"code": "4548-4", "op": ">", "value": float("nan")}},
     {"lab": {"code": "4548-4", "op": "> 0 OR 1 =", "value": 5.7}},
     {"drug": "metformin", "age_at_first_drug": {"min": 91}},
+    {"diagnosis": "x" * 101}, {"drug": "x" * 101}, {"lab": {"code": "x" * 101, "op": ">", "value": 5.7}},
 ])
 def test_invalid_questions(bad):
     with pytest.raises(ValidationError):
         Question(**bad)
+
+
+def test_longest_values():
+    longest = "x" * 100
+    question = Question(diagnosis=longest, drug=longest, lab={"code": longest, "op": ">", "value": 5.7})
+    assert question.diagnosis == question.drug == question.lab.code == longest
 
 
 def test_only_known_schemas(released):

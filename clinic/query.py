@@ -8,8 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraint
 
 SCHEMAS = ("main", "release", "unshifted")
 
+LONGEST_VALUE = 100
+
 Age = Annotated[int, Field(ge=0, le=90)]                      # 90 also stands for every older age
-DrugName = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True)]
+Code = Annotated[str, StringConstraints(max_length=LONGEST_VALUE)]
+DrugName = Annotated[str, StringConstraints(max_length=LONGEST_VALUE, strip_whitespace=True, to_lower=True)]
 
 
 class StrictModel(BaseModel):
@@ -28,7 +31,7 @@ class AgeRange(StrictModel):
 class LabFilter(StrictModel):
     """One lab test compared with a value, on any day or only on a later day than the first use of the drug."""
 
-    code: str
+    code: Code
     op: Literal[">", ">=", "<", "<="]
     value: FiniteFloat
     when: Literal["any", "after_first_drug"] = "any"
@@ -37,7 +40,7 @@ class LabFilter(StrictModel):
 class Question(StrictModel):
     """A research question. A patient must pass every filter that is used."""
 
-    diagnosis: str | None = None
+    diagnosis: Code | None = None
     drug: DrugName | None = None
     age_at_first_drug: AgeRange | None = None
     lab: LabFilter | None = None
