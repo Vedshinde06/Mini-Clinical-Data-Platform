@@ -1,0 +1,6 @@
+{
+  "diagnosis": "44054006",
+  "drug": "metformin",
+  "age_at_first_drug": {"min": 18},
+  "lab": {"code": "4548-4", "op": ">", "value": 5.7, "when": "after_first_drug"}
+}
