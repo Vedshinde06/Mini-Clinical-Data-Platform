@@ -902,9 +902,10 @@ Where this section and a task above differ, this section wins.
 ### Task 7: checks and leak scan
 - **Identity values** come from the raw tables, so those of rejected rows count too: patient, visit and payer IDs, SSN, licence, passport, address and names, including maiden names. Rows that could not be read at all are in no table, so their values are not in the list.
 - **Whole words only.** Texts and identity values are both reduced to words of letters, digits, `_` and `-`, in small letters with one space between them. An address or a full name must match as a whole phrase. Capitals are ignored because drug names are stored in small letters.
-- Identity values under 6 characters are skipped, because an ID such as `2` would match "type 2 diabetes". A name with a digit always fails. A single name without a digit is only a warning.
+- Identity values under 6 characters are skipped, because an ID such as `2` would match "type 2 diabetes". A name with a digit always fails.
+- **What is certain** (changed after a review). A value with a digit is certain, and so is a value of two or more words, unless it is a single name. Everything else is only a warning, because a passport of `unknown` must not stop a run in which `unknown` is also a race.
 - `row_accounting` compares with `file_counts.rows_in`. `unique_fake_ids` compares how many different original and fake IDs there are, for patients, visits and payers.
-- `drug_match` is strict. A question about `estradiol` would fail it, because `ethinyl estradiol` contains that word but is another ingredient.
+- `drug_match` (changed after a review): a prescription is missed only if its name contains the drug and none of its ingredients does. So a question about `estradiol` passes, although `ethinyl estradiol` contains that word.
 - The damage tests share one database. Each runs in a transaction that is undone.
 
 ### Task 8: `run` and `verify`
@@ -917,6 +918,22 @@ Where this section and a task above differ, this section wins.
 - **Blank extra columns.** DuckDB keeps a row whose only extra columns are blank, such as spare commas at the end of a line. It does no harm, so `verify` does the same.
 - `tests/dirty.py` holds the bad rows. Two rules have two patients each, because one lost and one gained patient would leave the same total.
 
+### Task 9: query API
+- `create_app(out_dir)` opens the release and one `Gate`, and builds the catalog once. Both files are closed when the app stops. `pipeline.find_release(out_dir)` explains that nothing is published yet, for `verify` and the API.
+- **No cursor per request.** Only `Gate.ask` uses the database while the API runs, and it has a lock.
+- **422 replies** are a list of `field` and `message`. Only our own field names are used. An unknown field is called `question`, because its name was sent to us too.
+- **500 replies.** Any error in `Gate.ask` gives the same fixed text, and the terminal shows only its type. This is wider than DuckDB and SQLite errors, because any error text may quote data.
+- **Limits.** Codes and drug names have at most 100 characters. The limit also makes pydantic refuse half a character (`"\ud800"`), which otherwise reached DuckDB and gave an error there.
+- **Catalog.** One entry per code with its most common name, or the alphabetically first if they tie. A code without any name is its own name. In the supplied data the code with two names is not a listed test, so it is not in the catalog.
+- **`serve`** opens the port before the release, so a port in use gives a clear message. Requests are not printed, because their address may hold anything. `/docs` opens with the research question filled in, and one click on Execute sends it.
+
+### Task 10: bad input demo
+- Case 10 is new: a quotation mark that is never closed. It is also in section 9 of the design.
+- `CASES` in `clinic/break_demo.py` lists each case with its function. A function gets the temporary folder and returns what happened and whether it is right. An error in a case counts as `FAIL`.
+- Cases 1 to 7 share one run. If that run publishes nothing, all seven show `FAIL`. Case 9 does two runs: one without a file and one with a renamed column.
+- Case 4 checks that the patient would count without the age filter and does not count with it.
+- `query.RESEARCH_FILE` is the path of the research question, for the command line, the API and the demo.
+
 ### What later tasks need to know
 - Task 7: `row_accounting` can compare against `file_counts.rows_in`, which no longer depends on DuckDB.
 - Task 8: `verify` must skip blank lines and leave out broken rows, as `load` does. The supplied data has neither.
@@ -926,7 +943,10 @@ Where this section and a task above differ, this section wins.
 - Task 12: section 5 of `docs/design.md` quotes an old number of patients with a blanked birth date. Delete it and do not write a new one, because two totals that are close together show a small group.
 - Task 12: copy this limit into `docs/design.md`. Blanking the birth date does not fully hide that a patient is over 90, because an earlier age plus the gap in dates still shows it. Researchers never see rows, so the API does not reveal it.
 - Task 12: add `unreadable_row` and the stop on lost rows to the cleaning rules in `docs/design.md`.
-- Task 9: add `serve` to `read_arguments` in `clinic/cli.py` with `set_defaults(action=...)`. While the API is open on Windows, `run` cannot publish and says "Stop the API, then run again."
-- Task 10: `run` prints its steps, so the demo must catch that output, for example with `contextlib.redirect_stdout`.
+- Task 11: add case 8 to `CASES`, and update `NUMBERS` and the texts `9 of 9` and `8 of 9` in `tests/test_break_demo.py`. The questions in `tests/test_api.py` are far enough apart for the new rule.
+- Task 12: `/docs` loads its page scripts from the internet, so the demo computer must be online. The API itself needs no internet.
+- Task 12: the tests print one warning, because the installed `starlette` prefers a newer test client than `httpx`. It does no harm.
+- Task 12: the whole suite takes about 45 seconds, but over a minute when a laptop on battery slows its processor down. Record the video with the power connected.
+- Task 13: the page can use `GET /catalog`, where drugs are plain names, and diagnoses and tests have a `code` and a `name`.
 - Task 12: `run` takes about 20 seconds on the supplied data, and `verify` about 5. One first run took 47 seconds, probably because the files were not in memory yet.
 - Task 12: `docs/design.md` says a row with the wrong number of columns is rejected. Add that blank extra columns are ignored.
