@@ -6,13 +6,13 @@ import tempfile
 
 import pytest
 
-from clinic import cli, pipeline
+from clinic import cli, guard, pipeline
 from clinic.break_demo import run_demo
 from clinic.check import CheckResult
 from clinic.guard import REFUSAL
 from conftest import CONFIG
 
-NUMBERS = [1, 2, 3, 4, 5, 6, 7, 9, 10]                             # 8 arrives with the query guard
+NUMBERS = list(range(1, 11))
 
 
 @pytest.fixture(scope="module")
@@ -47,6 +47,7 @@ def test_demo(rows):
     (5, ["rejected", "unknown_patient"]),
     (6, ["1 kept", "removed", "exact_repeat"]),
     (7, [REFUSAL]),
+    (8, ["First: 21 patients", f"Second: {REFUSAL}", "too_close"]),
     (9, ["Not found in <folder>: medications.csv", "observations.csv has no column named UNITS", "Nothing published"]),
     (10, ["conditions.csv", "unclosed quotation mark", "Nothing published"]),
 ])
@@ -60,7 +61,7 @@ def test_command(rows, monkeypatch, capsys):
     assert cli.main(["break"]) == 0
     printed = capsys.readouterr().out
     assert max(len(line) for line in printed.splitlines()) <= 110
-    assert printed.endswith("\n9 of 9 handled as expected\n") and "FAIL" not in printed
+    assert printed.endswith("\n10 of 10 handled as expected\n") and "FAIL" not in printed
     assert re.findall(r"^(\d+)  ", printed, re.MULTILINE) == [str(number) for number in NUMBERS]
     assert not re.search("sample-|Testname|Testfirst|PT-", printed)
 
@@ -75,12 +76,17 @@ def test_broken_rule_shows_fail(tmp_path, monkeypatch, capsys):
     assert cli.main(["break"]) == 1
     printed = capsys.readouterr().out
     assert re.findall(r"^(\d+)  .*FAIL$", printed, re.MULTILINE) == ["2"]
-    assert "8 of 9 handled as expected" in printed and "Reading the files" not in printed
+    assert "9 of 10 handled as expected" in printed and "Reading the files" not in printed
 
 
 def test_run_that_publishes_nothing_fails_every_case_that_needs_it(monkeypatch):
     monkeypatch.setattr(pipeline, "run_checks", lambda *arguments: [CheckResult("leak_scan", False, "")])
-    assert list(failed(run_demo())) == [1, 2, 3, 4, 5, 6, 7]
+    assert list(failed(run_demo())) == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
+def test_demo_without_the_query_guard_fails_case_8(monkeypatch):
+    monkeypatch.setattr(guard.Gate, "differences", lambda *arguments: [])
+    assert list(failed(run_demo())) == [8]
 
 
 def test_nothing_is_left_behind(rows, temp_folder):

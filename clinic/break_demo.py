@@ -1,13 +1,14 @@
 """The bad input demo: puts bad rows in a made-up dataset, runs the pipeline and reads what happened to them.
 
-Nothing here is typed in as a result. Every response comes from the release, its reject log, the Gate or an error.
+Nothing here is typed in as a result. Every response comes from the release, its logs, the Gate or an error.
 """
 
 import io
+import sqlite3
 import tempfile
 import textwrap
 from collections.abc import Callable
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
@@ -18,6 +19,7 @@ from clinic.errors import InputError
 from clinic.pipeline import ask, find_release, run
 from clinic.privacy import fake_id, load_key
 from clinic.query import RESEARCH_FILE, Question, load_question, matching_patients
+from clinic.report import answer_text
 from clinic.sample_data import RARE_CONDITION, condition, lab, medication, patient, patient_id, write_sample
 
 # Patients 30 to 33 of the sample have high blood pressure and no other HbA1c result.
@@ -136,6 +138,18 @@ def question_about_one_patient(folder: Path) -> tuple[str, bool]:
     return answer.message or f"Answered: {answer.count}", answer.status == "refused" and answer.count is None
 
 
+def two_close_questions(folder: Path) -> tuple[str, bool]:
+    """Case 8: the second question adds only the results of exactly 5.7. Subtracting would show how many there are."""
+    release, question = find_release(folder / "out"), load_question(RESEARCH_FILE)
+    with_the_limit = question.lab.model_copy(update={"op": ">="})
+    first = ask(release, question)
+    second = ask(release, question.model_copy(update={"lab": with_the_limit}))
+    with closing(sqlite3.connect(release / "queries.sqlite")) as log:
+        [(reason,)] = log.execute("SELECT rule FROM queries ORDER BY id DESC LIMIT 1").fetchall()
+    response = f"First: {answer_text(first)}. Second: {answer_text(second)} Private log: {reason}"
+    return response, (first.status, second.status, reason) == ("ok", "refused", "too_close")
+
+
 def run_damaged(folder: Path, file: str, damage: Callable[[Path], object]) -> tuple[str, bool]:
     """Damage one file of a new sample and run on it. Return the message, and whether anything was published."""
     write_sample(folder / "data")
@@ -168,7 +182,7 @@ def unclosed_quotation_mark(folder: Path) -> tuple[str, bool]:
 
 
 REJECTED, STOPPED = "Rejected", "Clear message, nothing published"
-CASES = [                                                                      # number 8 comes with the query guard
+CASES = [
     (1, "HbA1c of 53 mmol/mol", "Converted to 7.0% and logged", known_other_unit),
     (2, "HbA1c of 48 labelled %", "Rejected. We do not guess the unit.", wrong_unit),
     (3, "Lab dated 30 February", REJECTED, impossible_date),
@@ -176,6 +190,7 @@ CASES = [                                                                      #
     (5, "Medication for an unknown patient", REJECTED, unknown_patient),
     (6, "The same row twice", "One kept, one logged as removed", repeated_row),
     (7, "Query aimed at one patient", "Refused", question_about_one_patient),
+    (8, "Two queries that differ by a few patients", "First answered, second refused", two_close_questions),
     (9, "A required file or column is missing", STOPPED, missing_file_or_column),
     (10, "A quotation mark that is never closed", STOPPED, unclosed_quotation_mark),
 ]
@@ -192,13 +207,13 @@ def judge(case: Callable[[Path], tuple[str, bool]], folder: Path) -> tuple[str, 
 
 
 def run_demo() -> list[DemoRow]:
-    """Do every case in a temporary folder, without the steps that run prints. Cases 1 to 7 share one run."""
+    """Do every case in a temporary folder, without the steps that run prints. Cases 1 to 8 share one run."""
     # A virus scanner may still hold a file at the end. That must not stop the demo, and the data is made up.
     temporary = tempfile.TemporaryDirectory(prefix="clinic-demo-", ignore_cleanup_errors=True)
     with temporary as name, redirect_stdout(io.StringIO()):
         folder = Path(name)
         write_sample(folder / "data", BAD_ROWS)
-        run_on(folder)                                                         # if this fails, cases 1 to 7 fail
+        run_on(folder)                                                         # if this fails, cases 1 to 8 fail
         return [DemoRow(number, bad_input, expected, *judge(case, folder))
                 for number, bad_input, expected, case in CASES]
 
