@@ -79,7 +79,7 @@ def test_health(client):
 
 
 def test_twenty_questions_at_the_same_time(client, out):
-    kinds = [(RESEARCH, 21), ({"diagnosis": "59621000"}, 15), ({"drug": "metformin"}, 28),
+    kinds = [(RESEARCH, 21), ({"diagnosis": "59621000"}, 15), ({"drug": "amlodipine"}, 15),
              ({"diagnosis": "999999"}, None)]
     before = count_logged(out)
     with ThreadPoolExecutor(20) as pool:

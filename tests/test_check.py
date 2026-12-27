@@ -142,20 +142,26 @@ def test_question_without_a_drug(checks):
     assert failed(checks(question=Question(diagnosis="44054006"))) == {}
 
 
-def test_placeholder_is_only_a_warning(make_released):
-    unknown = [patient(n, PASSPORT="unknown", RACE="unknown") for n in range(60, 70)]            # 10 patients, a group
-    released = make_released({"patients": unknown})
-    results = run_checks(released, RESEARCH, {})
+@pytest.fixture(scope="module")
+def look_alikes(make_released):
+    """A race that is also a placeholder for a passport, and a drug whose name is part of another drug."""
+    return make_released({
+        "patients": [patient(n, PASSPORT="unknown", RACE="unknown") for n in range(60, 70)],     # 10 patients, a group
+        "medications": [
+            *(medication(n, DESCRIPTION="Ethinyl Estradiol 0.02 MG Oral Tablet") for n in (1, 2, 3)),
+            *(medication(n, DESCRIPTION="Estradiol 1 MG Oral Tablet") for n in (4, 5)),
+        ],
+    })
+
+
+def test_placeholder_is_only_a_warning(look_alikes):
+    results = run_checks(look_alikes, RESEARCH, {})
     assert failed(results) == {}
     assert "patients.race_group" in results[-1].detail and "unknown" not in results[-1].detail
 
 
-def test_drug_whose_name_is_part_of_another_drug(make_released):
-    released = make_released({"medications": [
-        *(medication(n, DESCRIPTION="Ethinyl Estradiol 0.02 MG Oral Tablet") for n in (1, 2, 3)),
-        *(medication(n, DESCRIPTION="Estradiol 1 MG Oral Tablet") for n in (4, 5)),
-    ]})
+def test_drug_whose_name_is_part_of_another_drug(look_alikes):
     question = Question(drug="estradiol")
-    assert failed(run_checks(released, question, {})) == {}
-    assert matching_patients(released, question, "release") == {
+    assert failed(run_checks(look_alikes, question, {})) == {}
+    assert matching_patients(look_alikes, question, "release") == {
         fake_id(TEST_KEY, "patient", patient_id(n)) for n in (4, 5)}

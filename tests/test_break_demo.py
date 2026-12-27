@@ -16,9 +16,17 @@ NUMBERS = [1, 2, 3, 4, 5, 6, 7, 9, 10]                             # 8 arrives w
 
 
 @pytest.fixture(scope="module")
-def rows():
+def temp_folder(tmp_path_factory):
+    """The folder in which the demo makes its temporary folder."""
+    return tmp_path_factory.mktemp("demo")
+
+
+@pytest.fixture(scope="module")
+def rows(temp_folder):
     """The result of one demo."""
-    return run_demo()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tempfile, "tempdir", str(temp_folder))
+        return run_demo()
 
 
 def failed(rows):
@@ -75,7 +83,5 @@ def test_run_that_publishes_nothing_fails_every_case_that_needs_it(monkeypatch):
     assert list(failed(run_demo())) == [1, 2, 3, 4, 5, 6, 7]
 
 
-def test_nothing_is_left_behind(tmp_path, monkeypatch):
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    run_demo()
-    assert list(tmp_path.iterdir()) == []
+def test_nothing_is_left_behind(rows, temp_folder):
+    assert rows and list(temp_folder.iterdir()) == []

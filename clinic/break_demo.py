@@ -193,7 +193,9 @@ def judge(case: Callable[[Path], tuple[str, bool]], folder: Path) -> tuple[str, 
 
 def run_demo() -> list[DemoRow]:
     """Do every case in a temporary folder, without the steps that run prints. Cases 1 to 7 share one run."""
-    with tempfile.TemporaryDirectory(prefix="clinic-demo-") as name, redirect_stdout(io.StringIO()):
+    # A virus scanner may still hold a file at the end. That must not stop the demo, and the data is made up.
+    temporary = tempfile.TemporaryDirectory(prefix="clinic-demo-", ignore_cleanup_errors=True)
+    with temporary as name, redirect_stdout(io.StringIO()):
         folder = Path(name)
         write_sample(folder / "data", BAD_ROWS)
         run_on(folder)                                                         # if this fails, cases 1 to 7 fail
