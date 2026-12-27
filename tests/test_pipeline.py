@@ -2,6 +2,8 @@
 
 import os
 import re
+import sqlite3
+from contextlib import closing
 
 import duckdb
 import pytest
@@ -64,6 +66,13 @@ def test_run_publishes(published):
     assert len(published.result.checks) == 7 and all(check.passed for check in published.result.checks)
     assert names(published.out / "release") == RELEASE_FILES
     assert names(published.out) == ["release"]                              # no temporary files left
+
+
+def test_run_stores_everyone_before_its_answer(published):
+    with closing(sqlite3.connect(published.out / "release" / "queries.sqlite")) as log:
+        groups = log.execute("SELECT query_id, count(*) FROM answered_patients GROUP BY 1").fetchall()
+        assert groups == [(0, 44), (1, 21)]
+        assert log.execute("SELECT id, outcome FROM queries").fetchall() == [(1, "answered")]
 
 
 def test_screen(cli_run, capsys):

@@ -41,10 +41,15 @@ def client(out):
         yield running
 
 
+def read_log(out, sql):
+    """Return the rows that a query finds in the operator's log."""
+    with closing(sqlite3.connect(out / "release" / "queries.sqlite")) as log:
+        return log.execute(sql).fetchall()
+
+
 def count_logged(out):
     """Return how many questions the operator's log holds."""
-    with closing(sqlite3.connect(out / "release" / "queries.sqlite")) as log:
-        return log.execute("SELECT count(*) FROM queries").fetchall()[0][0]
+    return read_log(out, "SELECT count(*) FROM queries")[0][0]
 
 
 def post(client, body):
@@ -63,15 +68,23 @@ def test_same_answer_as_run(client, published):
     assert client.post("/count", json=RESEARCH).json()["count"] == published.result.answer.count == 21
 
 
-def test_refusals_look_identical(client):
+def test_first_question_close_to_the_research_question_is_refused(client, out):
+    close = {**RESEARCH, "lab": {**RESEARCH["lab"], "op": ">="}}                   # 3 patients more than run answered
+    assert client.post("/count", json=close).json() == REFUSED
+    assert read_log(out, "SELECT outcome, rule FROM queries") == [("answered", None), ("refused", "too_close")]
+
+
+def test_refusals_look_identical(client, out):
     replies = [client.post("/count", json=question) for question in (
         {"diagnosis": "no-such-code"},
         {"diagnosis": "999999"},                                                   # one patient
         {"lab": {"code": "4548-4", "op": ">", "value": 1000}},                     # impossible
         {"diagnosis": "a\0b"},
+        {**RESEARCH, "age_at_first_drug": None},                                   # one patient more than run answered
     )]
-    assert [(reply.status_code, reply.json()) for reply in replies] == [(200, REFUSED)] * 4
+    assert [(reply.status_code, reply.json()) for reply in replies] == [(200, REFUSED)] * 5
     assert len({(reply.content, str(reply.headers)) for reply in replies}) == 1
+    assert read_log(out, "SELECT rule FROM queries WHERE id > 1") == [("under_10",)] * 4 + [("too_close",)]
 
 
 def test_health(client):
