@@ -36,6 +36,7 @@ CASES = [
     ("0000-0",  "high", "mg",       (None, None, "value_not_numeric")),
     ("38265-5", "-3.8", "{T-score}", (-3.8, "{T-score}", None)),
     ("89579-7", "52",   "pg/mL",    (52.0, "pg/mL", None)),
+    ("74006-8", "-2.5", "kg",       (-2.5, "kg", None)),                       # weight gained during dialysis
 ]
 
 

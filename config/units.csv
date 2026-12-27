@@ -92,7 +92,7 @@ loinc,name,unit,min,max,repair
 72106-8,Total score [MMSE],{score},0,100,
 72514-3,Pain severity - 0-10 verbal numeric rating [Score] - Reported,{score},0,100,
 7258-7,Cow milk IgE Ab in Serum,kU/L,0,283,
-74006-8,Weight difference [Mass difference] --pre dialysis - post dialysis,kg,0,100,
+74006-8,Weight difference [Mass difference] --pre dialysis - post dialysis,kg,-100,100,
 75443-2,Mental health Outpatient Note,{nominal},0,100,
 77606-2,Weight-for-length Per age and sex,%,0,299,
 777-3,Platelets [#/volume] in Blood by Automated count,10*3/uL,0,1350,
