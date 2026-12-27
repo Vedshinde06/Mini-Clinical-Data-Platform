@@ -96,6 +96,9 @@ def test_twenty_questions_at_the_same_time(client, out):
     ('{"lab": {"code": "4548-4", "op": "SECRET", "value": 1}}', "SECRET", "lab.op"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": 98765432109876543210}}', "98765", "age_at_first_drug.min"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": NaN}}', "NaN", "age_at_first_drug.min"),
+    ('{"drug": "metformin", "age_at_first_drug": {"min": true}}', "true", "age_at_first_drug.min"),
+    ('{"drug": "metformin", "age_at_first_drug": {"max": "18"}}', "18", "age_at_first_drug.max"),
+    ('{"drug": "metformin", "age_at_first_drug": {"min": 41, "max": 40}}', "41", "age_at_first_drug"),
     ('{"diagnosis": NaN}', "NaN", "diagnosis"),
     ('{"diagnosis": "\\ud800"}', "ud800", "diagnosis"),                            # half of a character
     ('{"drug": "\\ud800"}', "ud800", "drug"),
@@ -118,6 +121,12 @@ def test_bad_question_is_explained_but_not_repeated(client, out, body, sent, fie
     assert reply.json()["detail"][0]["field"] == field
     assert sent is None or sent not in reply.text
     assert count_logged(out) == before
+
+
+def test_reversed_age_range_has_a_clear_message(client):
+    reply = client.post("/count", json={**RESEARCH, "age_at_first_drug": {"min": 41, "max": 40}})
+    [mistake] = reply.json()["detail"]
+    assert reply.status_code == 422 and mistake["message"].endswith("min must not be above max.")
 
 
 @pytest.mark.parametrize("body", [b"\xff\xfeSECRET", b'{"diagnosis": "SECRET"}' * 2, b"[" * 100_000],

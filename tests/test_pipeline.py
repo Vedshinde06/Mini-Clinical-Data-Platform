@@ -162,6 +162,8 @@ def test_outer_folder(published, out, capsys):
 @pytest.mark.parametrize("text, field", [
     ('{"diagnosiss": "SECRET"}', "diagnosiss"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": "SECRET"}}', "age_at_first_drug.min"),
+    ('{"drug": "metformin", "age_at_first_drug": {"max": true}}', "age_at_first_drug.max"),
+    ('{"drug": "metformin", "age_at_first_drug": {"min": 41, "max": 40}}', "min must not be above max."),
     ('{"lab": {"code": "4548-4", "op": "SECRET", "value": 1}}', "lab.op"),
     ("{}", "filter"),
     ('{"drug": SECRET}', "JSON"),

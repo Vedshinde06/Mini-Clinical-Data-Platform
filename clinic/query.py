@@ -10,7 +10,7 @@ RESEARCH_FILE = Path(__file__).parent.parent / "questions" / "metformin_hba1c.js
 SCHEMAS = ("main", "release", "unshifted")
 LONGEST_VALUE = 100
 
-Age = Annotated[int, Field(ge=0, le=90)]                      # 90 also stands for every older age
+Age = Annotated[int, Field(strict=True, ge=0, le=90)]         # strict: not true or "18". 90 is also every older age
 Code = Annotated[str, StringConstraints(max_length=LONGEST_VALUE)]
 DrugName = Annotated[str, StringConstraints(max_length=LONGEST_VALUE, strip_whitespace=True, to_lower=True)]
 
@@ -26,6 +26,13 @@ class AgeRange(StrictModel):
 
     min: Age | None = None
     max: Age | None = None
+
+    @model_validator(mode="after")
+    def check_order(self) -> "AgeRange":
+        """Refuse a range that no age can be in. Otherwise the mistake would look like a small group."""
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("min must not be above max.")
+        return self
 
 
 class LabFilter(StrictModel):

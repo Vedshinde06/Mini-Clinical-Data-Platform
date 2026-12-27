@@ -82,6 +82,22 @@ def test_invalid_questions(bad):
         Question(**bad)
 
 
+@pytest.mark.parametrize("age", [True, "18", 18.5])
+@pytest.mark.parametrize("end", ["min", "max"])
+def test_an_age_is_a_whole_number(end, age):
+    with pytest.raises(ValidationError, match="valid integer"):
+        Question(drug="metformin", age_at_first_drug={end: age})
+
+
+def test_age_range_must_not_be_reversed():
+    with pytest.raises(ValidationError, match="min must not be above max."):
+        Question(drug="metformin", age_at_first_drug={"min": 41, "max": 40})
+
+
+def test_age_range_of_one_year(released):
+    assert count(released, age_at_first_drug={"min": 18, "max": 18}) == 1       # patient 21
+
+
 def test_longest_values():
     longest = "x" * 100
     question = Question(diagnosis=longest, drug=longest, lab={"code": longest, "op": ">", "value": 5.7})
