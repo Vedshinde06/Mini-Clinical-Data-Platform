@@ -899,6 +899,24 @@ Where this section and a task above differ, this section wins.
 - `queries.rule` is empty for an answered question. `Gate.close()` closes only the log, because the caller opened the database.
 - `Gate.ask` can be called from several threads.
 
+### Task 7: checks and leak scan
+- **Identity values** come from the raw tables, so those of rejected rows count too: patient, visit and payer IDs, SSN, licence, passport, address and names, including maiden names. Rows that could not be read at all are in no table, so their values are not in the list.
+- **Whole words only.** Texts and identity values are both reduced to words of letters, digits, `_` and `-`, in small letters with one space between them. An address or a full name must match as a whole phrase. Capitals are ignored because drug names are stored in small letters.
+- Identity values under 6 characters are skipped, because an ID such as `2` would match "type 2 diabetes". A name with a digit always fails. A single name without a digit is only a warning.
+- `row_accounting` compares with `file_counts.rows_in`. `unique_fake_ids` compares how many different original and fake IDs there are, for patients, visits and payers.
+- `drug_match` is strict. A question about `estradiol` would fail it, because `ethinyl estradiol` contains that word but is another ingredient.
+- The damage tests share one database. Each runs in a transaction that is undone.
+
+### Task 8: `run` and `verify`
+- `run` prints 7 steps with their times, then the checks, then the answer. Options: `--out`, `--question` and `--show-exact`. The key is in `secrets/key.txt`. All default paths, also `out/`, are in the project folder.
+- **Errors.** An unexpected error shows the step and the type of error only. A mistake in the question file names the file and the field, not the value. DuckDB reports Ctrl+C during a query as an error of its own, so `step` recognises it and the command prints `Stopped.`
+- **Working folder.** `out/.tmp-<random>` is always deleted. A left-over one is renamed first, because Windows refuses that while a file in it is open. So a second run stops with a message and deletes nothing of the first.
+- **Publishing.** Renames are tried for up to 2 seconds. If the swap fails or is stopped, the old release goes back.
+- **`verify`** has its own version of every rule that can change an HbA1c answer. Besides the planned ones: a prescription without a code does not count, a death before the birth blanks both dates, and a row with a stray quotation mark is skipped. It finds a drug by its name in the prescription, so brand names that do not contain it are missed.
+- On a mismatch, `verify` prints no numbers, because two close totals can be subtracted.
+- **Blank extra columns.** DuckDB keeps a row whose only extra columns are blank, such as spare commas at the end of a line. It does no harm, so `verify` does the same.
+- `tests/dirty.py` holds the bad rows. Two rules have two patients each, because one lost and one gained patient would leave the same total.
+
 ### What later tasks need to know
 - Task 7: `row_accounting` can compare against `file_counts.rows_in`, which no longer depends on DuckDB.
 - Task 8: `verify` must skip blank lines and leave out broken rows, as `load` does. The supplied data has neither.
@@ -908,3 +926,7 @@ Where this section and a task above differ, this section wins.
 - Task 12: section 5 of `docs/design.md` quotes an old number of patients with a blanked birth date. Delete it and do not write a new one, because two totals that are close together show a small group.
 - Task 12: copy this limit into `docs/design.md`. Blanking the birth date does not fully hide that a patient is over 90, because an earlier age plus the gap in dates still shows it. Researchers never see rows, so the API does not reveal it.
 - Task 12: add `unreadable_row` and the stop on lost rows to the cleaning rules in `docs/design.md`.
+- Task 9: add `serve` to `read_arguments` in `clinic/cli.py` with `set_defaults(action=...)`. While the API is open on Windows, `run` cannot publish and says "Stop the API, then run again."
+- Task 10: `run` prints its steps, so the demo must catch that output, for example with `contextlib.redirect_stdout`.
+- Task 12: `run` takes about 20 seconds on the supplied data, and `verify` about 5. One first run took 47 seconds, probably because the files were not in memory yet.
+- Task 12: `docs/design.md` says a row with the wrong number of columns is rejected. Add that blank extra columns are ignored.
