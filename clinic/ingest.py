@@ -48,6 +48,21 @@ def check_header(file: str, header: list[str]) -> None:
         raise InputError(f"{file}.csv has no column named {', '.join(missing)}")
 
 
+def scan_lines(path: Path) -> tuple[int, list[int]]:
+    """Return the last line number and the numbers of the blank lines, counted without DuckDB."""
+    last_line, line, windows_endings, blank_lines = 0, b"", 0, []
+    with path.open("rb", buffering=2**20) as handle:
+        for last_line, line in enumerate(handle, start=1):
+            if line.endswith(b"\r\n"):
+                windows_endings += 1
+            if line in (b"\n", b"\r\n"):
+                blank_lines.append(last_line)
+    all_endings = last_line if line.endswith(b"\n") else last_line - 1       # the last line may have no ending
+    if 0 < windows_endings < all_endings:
+        raise InputError(f"{path.name} mixes two kinds of line ending. Save it again with one kind of line ending.")
+    return last_line, blank_lines
+
+
 def read_good_rows(con: duckdb.DuckDBPyConnection, file: str, path: Path, header: list[str]) -> int:
     """Load the well-formed rows into good_rows, numbered 1, 2, 3 in file order. DuckDB sets broken rows aside."""
     csv_columns = {f"c{i}": "VARCHAR" for i in range(len(header))}
@@ -65,24 +80,43 @@ def read_good_rows(con: duckdb.DuckDBPyConnection, file: str, path: Path, header
 
 def log_broken_rows(con: duckdb.DuckDBPyConnection, file: str) -> int:
     """Log the line number of each broken row, then drop DuckDB's own tables because they quote raw data."""
-    con.execute("CREATE OR REPLACE TEMP TABLE bad_lines AS SELECT DISTINCT line AS row_no FROM reject_errors")
+    con.execute("""
+        CREATE OR REPLACE TEMP TABLE bad_lines AS
+        SELECT line AS row_no, bool_and(error_type IN ('MISSING COLUMNS', 'TOO MANY COLUMNS')) AS only_columns
+        FROM reject_errors GROUP BY line
+    """)
     con.execute("DROP TABLE reject_errors; DROP TABLE reject_scans")
-    return rowlog.record(con, file, "wrong_column_count", "", "rejected", "SELECT row_no FROM bad_lines")
+    wrong_columns = rowlog.record(
+        con, file, "wrong_column_count", "", "rejected", "SELECT row_no FROM bad_lines WHERE only_columns")
+    unreadable = rowlog.record(
+        con, file, "unreadable_row", "", "rejected", "SELECT row_no FROM bad_lines WHERE NOT only_columns")
+    return wrong_columns + unreadable
 
 
-def save_raw_table(con: duckdb.DuckDBPyConnection, file: str, rows_in: int) -> None:
-    """Create the raw table: list every line, cross out the broken ones, give the rest to the good rows in order."""
+def check_no_row_is_lost(file: str, rows_in: int, separated: int) -> None:
+    """Raise InputError if DuckDB did not find as many rows as we counted ourselves."""
+    if separated != rows_in:
+        raise InputError(
+            f"{file}.csv: {abs(rows_in - separated)} rows could not be separated. "
+            "Look for an unclosed quotation mark or a line break inside a field."
+        )
+
+
+def save_raw_table(con: duckdb.DuckDBPyConnection, file: str, last_line: int, blank_lines: list[int]) -> None:
+    """Create the raw table: list every line, cross out blank and broken ones, give the rest to the good rows."""
     con.execute(
         f"""
         CREATE OR REPLACE TABLE raw_{file} AS
         WITH good_lines AS (
             SELECT line, row_number() OVER (ORDER BY line) AS good_no
-            FROM range(2, {rows_in} + 2) AS lines(line)          -- line 1 is the header
+            FROM range(2, {last_line} + 1) AS lines(line)          -- line 1 is the header
             WHERE line NOT IN (SELECT row_no FROM bad_lines)
+              AND line NOT IN (SELECT unnest(?::BIGINT[]))
         )
         SELECT good_lines.line AS row_no, good_rows.* EXCLUDE (good_no)
         FROM good_rows JOIN good_lines USING (good_no)
-        """
+        """,
+        [blank_lines],
     )
     con.execute("DROP TABLE good_rows; DROP TABLE bad_lines")
 
@@ -96,8 +130,11 @@ def load(con: duckdb.DuckDBPyConnection, data_dir: Path) -> dict[str, int]:
     rowlog.create(con)
     loaded = {}
     for file, path in paths.items():
+        last_line, blank_lines = scan_lines(path)
+        rows_in = last_line - 1 - len(blank_lines)          # line 1 is the header
         loaded[file] = read_good_rows(con, file, path, headers[file])
-        rows_in = loaded[file] + log_broken_rows(con, file)
-        save_raw_table(con, file, rows_in)
+        broken = log_broken_rows(con, file)
+        check_no_row_is_lost(file, rows_in, loaded[file] + broken)
+        save_raw_table(con, file, last_line, blank_lines)
         con.execute("INSERT INTO file_counts VALUES (?, ?)", [file, rows_in])
     return loaded

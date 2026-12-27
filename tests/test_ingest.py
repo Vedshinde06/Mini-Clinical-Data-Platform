@@ -58,7 +58,60 @@ def test_row_with_unreadable_characters_is_rejected(con, make_sample):
     path = folder / "patients.csv"
     path.write_bytes(path.read_bytes().replace(b"Testfirst1,", b"Testfirst\xe9,", 1))
     assert load(con, folder)["patients"] == 43
-    assert con.sql("SELECT row_no, action FROM row_log").fetchall() == [(2, "rejected")]
+    assert con.sql("SELECT row_no, rule, action FROM row_log").fetchall() == [(2, "unreadable_row", "rejected")]
+
+
+def edit_line(path, line_no, old, new):
+    """Replace some text on one line of a file."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert old in lines[line_no - 1]
+    lines[line_no - 1] = lines[line_no - 1].replace(old, new)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_unclosed_quote_stops_the_load(con, make_sample):
+    folder = make_sample()
+    edit_line(folder / "conditions.csv", 10, "Diabetes", '"Diabetes')
+    with pytest.raises(InputError, match="conditions.csv"):
+        load(con, folder)
+
+
+def test_quote_closed_on_a_later_line_stops_the_load(con, make_sample):
+    folder = make_sample()
+    edit_line(folder / "conditions.csv", 10, "Diabetes", '"Diabetes')
+    edit_line(folder / "conditions.csv", 15, "Diabetes", 'Diabetes"')
+    with pytest.raises(InputError, match="conditions.csv.* 5 rows"):       # lines 11 to 15 were swallowed
+        load(con, folder)
+
+
+def test_blank_line_is_skipped_and_later_rows_keep_their_line(con, make_sample):
+    folder = make_sample()
+    path = folder / "conditions.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    lines.insert(4, "")                                 # becomes line 5
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert load(con, folder)["conditions"] == 43
+    loaded = [row[0] for row in con.sql("SELECT row_no FROM raw_conditions ORDER BY row_no").fetchall()]
+    assert loaded == [2, 3, 4, *range(6, 46)]
+    assert con.sql("SELECT rows_in FROM file_counts WHERE file = 'conditions'").fetchall() == [(43,)]
+    assert con.sql("SELECT * FROM row_log").fetchall() == []
+
+
+def test_mixed_line_endings_stop_the_load(con, make_sample):
+    folder = make_sample()
+    path = folder / "conditions.csv"
+    lines = path.read_bytes().split(b"\n")
+    lines[9] += b"\r"
+    path.write_bytes(b"\n".join(lines))
+    with pytest.raises(InputError, match="conditions.csv.*line ending"):
+        load(con, folder)
+
+
+def test_last_line_needs_no_ending(con, make_sample):
+    folder = make_sample()
+    path = folder / "conditions.csv"
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    assert load(con, folder)["conditions"] == 43
 
 
 def test_missing_file_is_named(con, make_sample):
