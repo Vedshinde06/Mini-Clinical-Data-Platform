@@ -6,8 +6,8 @@ from typing import Annotated, Literal
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, model_validator
 
+RESEARCH_FILE = Path(__file__).parent.parent / "questions" / "metformin_hba1c.json"
 SCHEMAS = ("main", "release", "unshifted")
-
 LONGEST_VALUE = 100
 
 Age = Annotated[int, Field(ge=0, le=90)]                      # 90 also stands for every older age

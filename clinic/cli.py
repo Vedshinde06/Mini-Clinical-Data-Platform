@@ -1,4 +1,4 @@
-"""The command line: run, verify and serve."""
+"""The command line: run, verify, serve and break."""
 
 import argparse
 import socket
@@ -10,11 +10,12 @@ import duckdb
 import uvicorn
 
 from clinic.api import create_app
+from clinic.break_demo import run_demo, table
 from clinic.errors import InputError
 from clinic.ingest import find_files
 from clinic.pipeline import find_release, read_question, run
 from clinic.privacy import MIN_GROUP
-from clinic.query import matching_patients
+from clinic.query import RESEARCH_FILE, matching_patients
 from clinic.report import answer_text
 from clinic.verify import NotSupported, recompute
 
@@ -70,14 +71,21 @@ def serve_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def break_command(args: argparse.Namespace) -> int:
+    """Show what happens to bad inputs, on made-up data in a temporary folder."""
+    rows = run_demo()
+    passed = sum(row.passed for row in rows)
+    print(f"{table(rows)}\n\n{passed} of {len(rows)} handled as expected")
+    return 0 if passed == len(rows) else 1
+
+
 def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     """Return the command and its options."""
     release = argparse.ArgumentParser(add_help=False)
     release.add_argument("--out", type=Path, default=PROJECT / "out", help="the folder for the release")
     shared = argparse.ArgumentParser(add_help=False, parents=[release])
     shared.add_argument("--data", type=Path, required=True, help="the folder with the four CSV files")
-    shared.add_argument("--question", type=Path, default=PROJECT / "questions" / "metformin_hba1c.json",
-                        help="the file with the research question")
+    shared.add_argument("--question", type=Path, default=RESEARCH_FILE, help="the file with the research question")
     parser = argparse.ArgumentParser(prog="clinic", description="Mini Clinical Data Platform")
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", parents=[shared], help="clean the data, publish it and answer the question")
@@ -88,6 +96,8 @@ def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     serve_parser = commands.add_parser("serve", parents=[release], help="start the query API on this computer")
     serve_parser.add_argument("--port", type=int, default=8000, help="the port of the API")
     serve_parser.set_defaults(action=serve_command)
+    break_parser = commands.add_parser("break", help="show what happens to bad inputs, on made-up data")
+    break_parser.set_defaults(action=break_command)
     return parser.parse_args(argv)
 
 

@@ -16,9 +16,8 @@ from pydantic import BaseModel
 from clinic.guard import Answer, Gate
 from clinic.pipeline import find_release
 from clinic.privacy import MIN_GROUP
-from clinic.query import AgeRange, LabFilter, Question
+from clinic.query import RESEARCH_FILE, AgeRange, LabFilter, Question
 
-EXAMPLE_FILE = Path(__file__).parent.parent / "questions" / "metformin_hba1c.json"
 FIELDS = {*Question.model_fields, *AgeRange.model_fields, *LabFilter.model_fields}
 NO_ANSWER = "The question could not be answered."
 DESCRIPTION = """
@@ -110,7 +109,7 @@ def create_app(out_dir: Path) -> FastAPI:
     app = FastAPI(title="Mini Clinical Data Platform", description=DESCRIPTION, lifespan=close_at_the_end,
                   swagger_ui_parameters=OPEN_FORMS)
     app.add_exception_handler(RequestValidationError, explain_mistakes)
-    example = json.loads(EXAMPLE_FILE.read_text(encoding="utf-8"))
+    example = json.loads(RESEARCH_FILE.read_text(encoding="utf-8"))
 
     @app.post("/count", responses={422: {"model": Mistakes, "description": "The question has a mistake."}})
     def count(question: Annotated[Question, Body(examples=[example])]) -> Answer:

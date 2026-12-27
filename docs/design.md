@@ -14,7 +14,7 @@ Turn four raw patient files into one clean, private dataset that researchers can
 - Every input row is accounted for: kept, repaired, removed or rejected, with a reason.
 - No identifying detail appears in any output, including logs and error messages.
 - Date shifting works and does not change the answer.
-- At least three bad inputs are demonstrated. We plan nine.
+- At least three bad inputs are demonstrated. We plan ten.
 
 ### Not goals
 - User accounts, cloud hosting, live data feeds or a large web app.
@@ -215,6 +215,7 @@ If the research answer itself is under 10 on another folder, `run` withholds it 
 | 7 | Query aimed at one patient | Refused |
 | 8 | Two queries that differ by a few patients | First answered, second refused |
 | 9 | A required file or column is missing | Clear message, nothing published |
+| 10 | A quotation mark that is never closed | Clear message, nothing published |
 
 ## 10. Testing
 
