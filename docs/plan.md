@@ -898,6 +898,7 @@ Where this section and a task above differ, this section wins.
 - `clinic/query.py` lists the steps to add a filter. A field without a filter stops with an error, so it is never ignored.
 - `queries.rule` is empty for an answered question. `Gate.close()` closes only the log, because the caller opened the database.
 - `Gate.ask` can be called from several threads.
+- **Ages** (changed after a review). An age must be a whole number. `true` and `"18"` were accepted before, because pydantic converts them. A range with `min` above `max` is a mistake with its own message. It used to get the small-group refusal, which hid the mistake.
 
 ### Task 7: checks and leak scan
 - **Identity values** come from the raw tables, so those of rejected rows count too: patient, visit and payer IDs, SSN, licence, passport, address and names, including maiden names. Rows that could not be read at all are in no table, so their values are not in the list.
@@ -934,19 +935,30 @@ Where this section and a task above differ, this section wins.
 - Case 4 checks that the patient would count without the age filter and does not count with it.
 - `query.RESEARCH_FILE` is the path of the research question, for the command line, the API and the demo.
 
+### Task 11: query guard
+- **The history is read from SQLite for every question**, not loaded into memory at the start. Otherwise two servers on one release would miss each other's answers, and each could give one half of a pair.
+- **One transaction.** `Gate.ask` starts it with `BEGIN IMMEDIATE`, so other Gates on the same log wait. It compares, logs the question and stores the group, and answers only after everything is saved. If any of it fails, nothing is saved and there is no answer.
+- **One SQL query compares** (`DIFFERENCES` in `clinic/guard.py`). It gives the size of the difference for every stored group. `answered_patients` now has the primary key `(query_id, patient_key)`.
+- `Gate.broken_rule` gets those differences. They are worked out for groups under 10 too, so the work is the same for every question.
+- **Everyone** is stored as the group of query 0 when a Gate opens a log without it. The `queries` table has no row 0, because nobody asked that question.
+- **Each different group is stored once.** A question with exactly the same patients as an earlier answer is logged and answered, but its patients are not stored again.
+- `test_second_gate_waits_until_the_first_answer_is_saved` makes one Gate ask at the worst moment of the other. The test with many threads did not always notice a missing `BEGIN IMMEDIATE`.
+- Case 8 of the demo asks both questions itself and reads the reason from the private log. Cases 1 to 8 share one run.
+
 ### What later tasks need to know
 - Task 7: `row_accounting` can compare against `file_counts.rows_in`, which no longer depends on DuckDB.
 - Task 8: `verify` must skip blank lines and leave out broken rows, as `load` does. The supplied data has neither.
 - Task 7: no table links real to fake IDs any more. For `unique_fake_ids`, compare the number of distinct original IDs with the number of distinct fake IDs.
 - Task 8: export to a path that does not exist yet, and close both the `Gate` and its database connection before publishing. `load_question` raises pydantic's `ValidationError` for a bad question file, so the command line must turn it into a clear message.
-- Task 11: the new rule goes into `Gate.broken_rule`. `answered_patients` holds one group per answered question, including repeated questions.
 - Task 12: section 5 of `docs/design.md` quotes an old number of patients with a blanked birth date. Delete it and do not write a new one, because two totals that are close together show a small group.
 - Task 12: copy this limit into `docs/design.md`. Blanking the birth date does not fully hide that a patient is over 90, because an earlier age plus the gap in dates still shows it. Researchers never see rows, so the API does not reveal it.
 - Task 12: add `unreadable_row` and the stop on lost rows to the cleaning rules in `docs/design.md`.
-- Task 11: add case 8 to `CASES`, and update `NUMBERS` and the texts `9 of 9` and `8 of 9` in `tests/test_break_demo.py`. The questions in `tests/test_api.py` are far enough apart for the new rule.
 - Task 12: `/docs` loads its page scripts from the internet, so the demo computer must be online. The API itself needs no internet.
 - Task 12: the tests print one warning, because the installed `starlette` prefers a newer test client than `httpx`. It does no harm.
 - Task 12: the whole suite takes about 45 seconds, but over a minute when a laptop on battery slows its processor down. Record the video with the power connected.
 - Task 13: the page can use `GET /catalog`, where drugs are plain names, and diagnoses and tests have a `code` and a `name`.
 - Task 12: `run` takes about 20 seconds on the supplied data, and `verify` about 5. One first run took 47 seconds, probably because the files were not in memory yet.
 - Task 12: `docs/design.md` says a row with the wrong number of columns is rejected. Add that blank extra columns are ignored.
+- Task 12: the guard remembers every question, also those asked while practising. Do a new `run` right before recording the video, and ask the questions in the planned order.
+- Task 12: section 8 of `docs/design.md` has the full list of limits for the proposal.
+- Task 13: the page shows the same refusal for every reason. It must not try to explain which rule it was.

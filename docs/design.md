@@ -187,18 +187,31 @@ If the research answer itself is under 10 on another folder, `run` withholds it 
 
 ## 8. Our own feature: the query guard
 
-**The problem.** Two allowed answers can be subtracted. If one query returns 50 and a slightly narrower one returns 46, they expose a group of 4.
+**The problem.** Two allowed answers can be subtracted. A made-up example: one question returns 50 and a slightly narrower one returns 46. Together they expose a group of 4.
 
-**The guard.** It remembers which fake patient IDs were behind each answered query. It refuses a new query when its group differs from an earlier group by 1 to 9 patients.
+**The rule.** The guard remembers which fake patient IDs were behind each answer. It refuses a question if its group differs from the group behind any earlier answer by 1 to 9 patients. "Differs" counts the patients who are in one group but not in both, so two groups of the same size can be too close as well.
 - "All patients" counts as already answered, so "everyone except a few" is refused too.
-- Asking the same question again is allowed.
-- The research answer printed by `run` is recorded as the first answered query.
-- The history is saved to disk, so a restart does not clear it, and it is shared by all users, so two people cannot team up.
-- The history is private. The API never shows it.
+- The answer printed by `run` is the first one in the history.
+- The same question again is answered, and so is a different question with exactly the same patients.
+- A refused question gave nothing away, so later questions are not compared with it.
+- The reply is the same as for a group under 10. Only the operator's private log says `too_close`.
+
+**How it works.** The history is part of the private log next to the release, and the API never shows it. The size of a difference is the size of the old group + the size of the new group - 2 x the patients in both, and one SQL query works it out for every earlier answer. With 1,000 stored answers this took about 0.14 seconds.
+
+Comparing and saving is one SQLite transaction, and the answer goes out only after it is saved. So a restart does not clear the history, two people cannot team up, and two servers on the same release cannot each answer one half of a pair. If the log cannot be written, there is no answer.
 
 **Where the idea came from.** While exploring the data, small changes to the research question gave totals only a few patients apart. The brief asks only for a written explanation, and we chose to build it.
 
-**Limits.** It compares pairs, so a combination of three or more queries could still leak. It blocks some honest questions. Each `run` publishes a new release with a new history, so only the operator can reset it. A production system would add a query budget per researcher, noise in the answers and human review.
+**Limits.**
+- **It compares pairs.** Three or more questions together can still reveal a small group. For example, "aged 45 or younger", "aged 45 or older" and "any age" are far apart, so all three are answered. But the first two added together, minus the third, is the number of patients aged exactly 45. We tried this on made-up data and it works.
+- **The same count twice can say something.** If "patients on this drug" and "patients on this drug with this diagnosis" give the same count, everyone on the drug has the diagnosis.
+- **A refusal is itself a small hint.** The catalog lists only groups of at least 10. So if a listed code is refused, its group must be close to an earlier one. The time a reply takes can also hint at the size of a group.
+- **It blocks some honest questions.** On the supplied data we asked the research question, and then for every diagnosis, drug and test in the catalog in a random order. About 1 in 8 was refused as too close, and between 11% and 13% in five different orders. Which ones are refused depends on what was asked before.
+- **The history is shared.** One person's questions can block another's.
+- **Each `run` starts a new history**, so only the operator can reset it. Answers from before and after a new `run` are not compared with each other.
+- **`verify` does not use the guard.** It prints a count of 10 or more for any question file, because it needs the raw files, and whoever has those can count for themselves.
+
+A production system would add a query budget per researcher, noise in the answers and human review.
 
 ## 9. Bad inputs
 
