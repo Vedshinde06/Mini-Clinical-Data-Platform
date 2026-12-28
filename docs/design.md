@@ -1,6 +1,6 @@
 # Mini Clinical Data Platform: design
 
-Dumroo Hackathon 2026, Problem 3. Status: waiting for approval, no code written yet.
+Dumroo Hackathon 2026, Problem 3. Status: built, 28 December 2026. This describes what the code does now.
 
 ## 1. Purpose
 
@@ -14,7 +14,7 @@ Turn four raw patient files into one clean, private dataset that researchers can
 - Every input row is accounted for: kept, repaired, removed or rejected, with a reason.
 - No identifying detail appears in any output, including logs and error messages.
 - Date shifting works and does not change the answer.
-- At least three bad inputs are demonstrated. We plan ten.
+- At least three bad inputs are demonstrated. There are ten.
 
 ### Not goals
 - User accounts, cloud hosting, live data feeds or a large web app.
@@ -39,41 +39,69 @@ Turn four raw patient files into one clean, private dataset that researchers can
 ```
 data folder (4 CSVs)
    |
-1. INGEST      load every column as text, keep file name + row number
+1. INGEST      load every column as text, count every line, keep the row numbers
 2. VALIDATE    check dates, required fields, known patient, repeats --> reject log
 3. NORMALIZE   one date format, generic drug names, one unit per test
 4. PRIVACY     fake IDs, shifted dates, only approved columns kept
-5. CHECK       row accounting, leak scan, answer unchanged by date shift
+5. CHECK       seven checks, such as row accounting and the leak scan
    |
-   |  published only if every check passes
+   |  published only if all seven checks pass
    v
 research.duckdb  -->  query engine + query guard  -->  counts of 10 or more
 ```
 
-Steps 1 to 4 use a temporary database, `work.duckdb`, which holds all four files. It is deleted when the run ends, even if the run fails. The API opens only `research.duckdb`, and read-only.
+The seven checks are:
+
+| Check | What it proves |
+|---|---|
+| `row_accounting` | Rows in = rows released + rows rejected or removed, for each file |
+| `known_patients` | Every released record belongs to a released patient |
+| `one_unit_per_test` | Every listed lab test has one unit |
+| `unique_fake_ids` | There are as many different fake IDs as different original IDs |
+| `drug_match` | No prescription that names the drug of the question was missed |
+| `date_shift_same_answer` | The real and the shifted dates give exactly the same patients |
+| `leak_scan` | No real ID, full name or address stands in any output (section 5) |
+
+The steps work in a temporary database, `work.duckdb`, which holds all four files. It is deleted when the run ends, even if the run fails. `run` prints seven steps, because answering the question and publishing are shown too.
+
+A release is the folder `out/release/` with three files: `research.duckdb`, `report.md` and `queries.sqlite`, the private log. A new release replaces the old one as a whole, and if that fails, the old one stays. The API opens `research.duckdb` read-only and writes only to the private log.
 
 ### Commands
 ```
 pip install -r requirements.txt
 python -m clinic run --data <folder>      # the whole pipeline + research answer
-python -m clinic serve                    # the query API
+python -m clinic serve                    # the query API, on this computer only
 python -m clinic break                    # the bad input demo, on made-up data
 python -m clinic verify --data <folder>   # independent check of the answer
 ```
 
-`verify` recomputes the answer from the raw CSVs in plain Python, sharing no code with the pipeline, and compares the two. This proves correctness on any folder without writing the expected number into the code.
+Options: `--out` for the folder of the release, `--question` for another question file (`run` and `verify`), `--show-exact` (`run`) and `--port` (`serve`).
+
+`verify` recomputes the answer from the raw CSVs in plain Python, sharing no code with the pipeline, and compares the two. This checks the answer on any folder without writing the expected number into the code. If the two differ, it prints no numbers, because two close totals can be subtracted.
 
 ## 4. Cleaning rules
 
-Row counts are from the supplied raw files. The pipeline measures its own counts on every run and writes them to the report.
+Row counts are from the supplied files. The pipeline counts the rows of each rule on every run and writes them to `report.md`.
+
+### Broken rows
+| Case | Rule | Rows |
+|---|---|---|
+| Row has too few or too many columns | Reject the row. Blank extra columns, such as spare commas at the end, are ignored. | 0 |
+| Row has unreadable characters or a stray quotation mark | Reject the row (`unreadable_row`) | 0 |
+| Blank line | Not a row, so it is not counted | 0 |
+| Rows are lost, for example after an unclosed quotation mark | **Stop the run.** We count the lines ourselves and compare. | - |
+| A file mixes two kinds of line ending | **Stop the run**, because line numbers would be wrong | - |
 
 ### Dates
 | Case | Rule | Rows |
 |---|---|---|
-| Full timestamps in medications and observations | Keep the calendar date as written. No timezone conversion. | all |
+| Full timestamps in medications and observations | Keep the calendar date as written. No timezone conversion. | 371,210 and 1,479,160 |
 | Not a real date, unknown format, or in the future | Reject the row | 0 |
 | Event before the patient's birth | Reject the row | 0 |
-| Impossible birth date | Blank it and keep the patient. They never count in age questions. | 0 |
+| Birth date is not real, before 1900 or in the future | Blank it and keep the patient. They never count in age questions. | 0 |
+| Death date is not real or in the future | Blank it and keep the patient | 0 |
+| Death before the birth | Blank both dates and keep the patient | 0 |
+| Stop date is not a real date | Blank the stop date, keep the row | 0 |
 | Prescription stops before it starts | Blank the stop date, keep the row. The start date is still useful. | 70 |
 | Event after death | Keep and flag. Most are death certificates, recorded later. | 2,222 |
 
@@ -88,8 +116,7 @@ Row counts are from the supplied raw files. The pipeline measures its own counts
 ### Blanks
 | Case | Rule |
 |---|---|
-| Patient ID, code, start date or numeric result is blank | Reject the row |
-| Row has the wrong number of columns | Reject the row |
+| Patient ID, code, start date or numeric result is blank (0 rows) | Reject the row |
 | Stop date is blank | Means "ongoing" |
 | Death date is blank | Means "no death recorded" |
 | Visit ID is blank (69,531 rows) | Keep. These are yearly summary scores with no visit. |
@@ -101,10 +128,10 @@ Any record whose patient is not in `patients.csv` is rejected. The supplied data
 ### Units
 `config/units.csv` lists each numeric test with its one correct unit and a wide possible range. The range exists to catch wrong units, not to judge health.
 
-1. Treat different spellings of a unit as the same, such as `[iU]/L` and `U/L`.
+1. Treat different spellings of a unit as the same, such as `[iU]/L` and `U/L`. This fixes 50 rows.
 2. If the unit has a known conversion, convert it. HbA1c in mmol/mol becomes % using `0.09148 x value + 2.152`, rounded to one decimal place like the source data.
 3. Repair a wrong label **only** for tests where we have evidence, listed below. Never guess for any other test, including HbA1c.
-4. After that, reject the row if its unit is unknown or its value is outside the possible range. For HbA1c the range is 2 to 20%.
+4. After that, reject the row if its unit is unknown, or if its value is not a number or outside the possible range. For HbA1c the range is 2 to 20%. The supplied data has no such row.
 
 | Test | What we found | Repair | Rows |
 |---|---|---|---|
@@ -112,22 +139,22 @@ Any record whose patient is not in `patients.csv` is rejected. The supplied data
 | Total protein | Labelled g/dL, but values split cleanly into about 6-9 and 60-85 | Divide the higher group by 10 | 12,773 |
 | eGFR | Two labels, although the test name says "per 1.73 sq M" | Use one label | 14,640 |
 
-A numeric test missing from `units.csv` is kept and flagged, but the API will not filter on it.
+A numeric test missing from `units.csv` is kept and flagged, but no question can use it. The supplied data has none.
 
 ### Drug names
 1. Lowercase the name, then remove strength, form, salt and bracketed brand. The `amLODIPine` and `Amlodipine` names both become `amlodipine`.
-2. Use `config/drug_brands.csv` for brand-only names such as Yaz, Mirena and Verzenio, and for the few names the rules clean badly. A trial of simple rules handled most of the 164 names; 16 are brand-only.
+2. Use `config/drug_brands.csv` for brand-only names such as Yaz, Mirena and Verzenio, and for the few names the rules clean badly. The supplied data has 164 different names. The list has 28 entries, and 16 of them are brand-only.
 3. Store combination drugs once per ingredient, so a metformin combination still counts as metformin.
-4. Report any name we could not map. Do not guess.
+4. Compare the result with the known names in `config/ingredients.txt`. Keep, flag and report a name that is not there. Do not guess. The supplied data has none.
 
-As a safety check, rows whose raw name contains "metformin" must match rows with the metformin ingredient.
+As a safety check, every prescription whose raw name contains the drug of the question must have an ingredient that contains it too.
 
 ## 5. Privacy
 
 **Fake IDs.** Each ID is an HMAC (a hash that needs a secret key), shortened to 16 characters with a prefix such as `PT-`. Plain hashing is not enough, because someone could hash every possible SSN and compare.
 - Patient, visit and payer IDs are made from the original ID, so records still link across files.
-- Name, address, SSN, licence and passport IDs are made from the patient ID plus the field name. 14 patients share an SSN with someone else, and this avoids linking them by mistake.
-- The key is created on the first run in `secrets/`, which Git ignores. The same key always gives the same IDs.
+- Name, address, SSN, licence and passport IDs are made from the patient ID plus the field name. Some patients share an SSN, and this avoids linking them by mistake.
+- The key is created on the first run in `secrets/`, which Git ignores. The same key always gives the same IDs. A damaged key file is never replaced, because a new key would change every ID.
 
 **Date shifting.** Each patient gets a fixed shift of 1 to 365 days, forwards or backwards, made from the secret key. All their dates in all four files move by it. Order and gaps are unchanged, so "on a later day" still works. Age is worked out **before** shifting and stored with each event, because shifting can change an age near a birthday.
 
@@ -135,28 +162,30 @@ As a safety check, rows whose raw name contains "metformin" must match rows with
 
 | Removed | Why |
 |---|---|
-| Birthplace, city, county, ZIP, coordinates | Location can identify someone |
+| Birthplace, city, county, state, ZIP, coordinates | Location can identify someone |
 | Time of day | An exact time can match an outside record |
 | All costs | Exact amounts can act like a fingerprint |
-| Heart trace (ECG) signal values | A signal can be unique to a person. The row is kept, the signal is withheld. |
+| Any text over 200 characters | These are heart traces (ECG). A signal can be unique to a person, and half of them are embedded images, which a text scan cannot read. The row is kept, the text is withheld (2,144 rows). |
 | Prefix, suffix, maiden name, marital status | Not needed for research |
 
-Ages of 90 and over are stored as 90, and those patients' birth dates are blanked (521 patients). Race groups with fewer than 10 patients are merged into "other". If "other" is still under 10, it is blanked.
+**Ages of 90 and over** are stored as 90. The birth date is blanked for every patient who reached 90 on any date we know. This does not fully hide that a patient is over 90, because an earlier age plus the gap in dates still shows it. Researchers never see rows, so the API does not reveal it.
+
+**Small groups.** Race groups with fewer than 10 patients are merged into "other". If "other" is still under 10, it is blanked. Values of sex and ethnicity with fewer than 10 patients are blanked too.
 
 **Reject log.** It stores the file, row number, rule, field and action. It never stores the raw row or a real ID. Error messages follow the same rule, because database errors can quote raw data.
 
-**Leak scan.** Before publishing, we search every output for real names, addresses and ID numbers from the input. One match stops the run and nothing is published.
+**Leak scan.** Before publishing, we search every output for real names, addresses and ID numbers from the input, also those of rejected rows. A certain match stops the run and nothing is published. A value with a digit is certain, and so is a value of two or more words, such as a full name. A single word without a digit, such as a first name, may be an ordinary word, so it gives only a warning. Values under 6 characters are skipped, except names with a digit.
 
 ## 6. Clean database
 
 | Table | Holds |
 |---|---|
 | `patients` | Fake IDs, sex, race group, ethnicity, shifted birth and death dates |
-| `diagnoses` | Patient, visit, SNOMED code, name, dates, age at start |
-| `medications` | Patient, visit, payer, RxNorm code, clean name, dates, reason |
+| `diagnoses` | Patient, visit, SNOMED code, name, dates, age at start, flag for after death |
+| `medications` | Patient, visit, payer, RxNorm code, clean name, dates, age at start, reason, flag for after death |
 | `drug_ingredients` | One row per medication and ingredient |
 | `first_drug_use` | Patient, ingredient, first date, age at first date |
-| `labs` | Patient, visit, LOINC code, name, date, value, unit, flags |
+| `labs` | Patient, visit, LOINC code, name, date, age, value as a number or a text, unit, flags |
 | `rejects` | The reject log |
 | `rule_counts` | Rows affected by each rule |
 
@@ -165,8 +194,10 @@ Ages of 90 and over are stored as 90, and those patients' birth dates are blanke
 | Endpoint | Returns |
 |---|---|
 | `POST /count` | A patient count, or a refusal |
-| `GET /catalog` | Diagnoses, drugs and tests with at least 10 patients |
+| `GET /catalog` | Names and codes of diagnoses, drugs and tests with at least 10 patients, without counts |
 | `GET /health` | Whether the service is running |
+
+`serve` listens on this computer only, because the API has no login. `/docs` is a page to try it in a browser. That page loads its scripts from the internet, the API itself does not need it.
 
 Researchers send filters, never SQL. The research question is a file, `questions/metformin_hba1c.json`:
 
@@ -179,9 +210,11 @@ Researchers send filters, never SQL. The research question is a file, `questions
 }
 ```
 
-`run` answers this file through the same engine as the API. A new research question is a new file, or one new filter function, which suits the live final.
+`run` answers this file through the same engine as the API. A new research question is a new file. A new kind of filter is one new function, and the steps are in `clinic/query.py`.
 
 **Refusals.** Counts under 10, including zero, all get the same reply: "Refused: this answer could reveal a small group." An unknown code gets that reply too. The exact rule is written only to the operator's private log.
+
+A question with a mistake, such as an unknown field or a text where a number belongs, is not a refusal. The reply (422) names the field and does not repeat the value.
 
 If the research answer itself is under 10 on another folder, `run` withholds it as well. The person running the pipeline already holds the raw data, so `--show-exact` can print it in their terminal. It is never written to a file.
 
@@ -196,11 +229,11 @@ If the research answer itself is under 10 on another folder, `run` withholds it 
 - A refused question gave nothing away, so later questions are not compared with it.
 - The reply is the same as for a group under 10. Only the operator's private log says `too_close`.
 
-**How it works.** The history is part of the private log next to the release, and the API never shows it. The size of a difference is the size of the old group + the size of the new group - 2 x the patients in both, and one SQL query works it out for every earlier answer. With 1,000 stored answers this took about 0.14 seconds.
+**How it works.** The history is part of the private log in the release folder, and the API never shows it. The size of a difference is the size of the old group + the size of the new group - 2 x the patients in both, and one SQL query works it out for every earlier answer. With 1,000 stored answers this took about 0.14 seconds.
 
 Comparing and saving is one SQLite transaction, and the answer goes out only after it is saved. So a restart does not clear the history, two people cannot team up, and two servers on the same release cannot each answer one half of a pair. If the log cannot be written, there is no answer.
 
-**Where the idea came from.** While exploring the data, small changes to the research question gave totals only a few patients apart. The brief asks only for a written explanation, and we chose to build it.
+**Where the idea came from.** While exploring the data, small changes to the research question gave totals only a few patients apart. The brief asks only for a written explanation, and we chose to build a guard for pairs of questions.
 
 **Limits.**
 - **It compares pairs.** Three or more questions together can still reveal a small group. For example, "aged 45 or younger", "aged 45 or older" and "any age" are far apart, so all three are answered. But the first two added together, minus the third, is the number of patients aged exactly 45. We tried this on made-up data and it works.
@@ -233,24 +266,38 @@ A production system would add a query budget per researcher, noise in the answer
 ## 10. Testing
 
 - One test per cleaning rule, on made-up data generated during the test. No CSV files are committed.
-- Cases the supplied data does not cover: a child starting metformin, a metformin patient without diabetes, a result of exactly 5.7, and a test on the same day as the first metformin. On the supplied data the age and diabetes filters change nothing, so a broken filter would go unnoticed.
+- Cases that a supplied folder may not hold: a child starting metformin, a metformin patient without diabetes, a result of exactly 5.7, and a test on the same day as the first metformin. The sample data has them all, so a broken filter is noticed.
 - Privacy tests: planting a real name in an output must make the leak scan fail.
 - Date shifting: the same answer before and after.
-- A full run on the supplied data, then `verify`.
+- By hand: a full run on the supplied data, then `verify`.
+
+`python -m pytest -q` runs all 352 tests, usually in about 45 seconds.
 
 ## 11. Project layout
 
 ```
-clinic/      cli, ingest, validate, normalize, privacy, check,
-             query, guard, api, report, verify
-config/      units.csv, drug_brands.csv
-questions/   metformin_hba1c.json
+clinic/
+  cli, __main__             the four commands
+  pipeline                  runs the steps and publishes the release
+  ingest                    reads the files and counts every line
+  validate                  dates, blanks, repeats, unknown patients
+  units, drugs              one unit per test, generic drug names
+  privacy                   fake IDs, shifted dates, approved columns
+  check                     the seven checks
+  query, guard              the questions, and the only way to get an answer
+  report, rowlog            the report, and the log of changed and rejected rows
+  verify                    the second program
+  api                       the query API
+  break_demo, sample_data   the bad input demo and its made-up data
+  errors                    the one error type that is safe to show
+config/                     units.csv, unit_conversions.csv, drug_brands.csv, ingredients.txt
+questions/                  metformin_hba1c.json
 tests/
-docs/        design.md, proposal
-README.md    requirements.txt    .gitignore
+docs/                       design.md, plan.md, ai_log.md, proposal.md, demo_script.md
+README.md   requirements.txt   .gitignore
 ```
 
-`.gitignore` covers the data folder, all CSVs except `config/`, outputs, `secrets/`, the resume and the problem PDF.
+`.gitignore` covers the data folder, all CSVs except `config/`, outputs, `secrets/`, and all PDF and DOCX files.
 
 ## 12. Build order
 
@@ -258,28 +305,26 @@ README.md    requirements.txt    .gitignore
 2. Cleaning rules and rule counts
 3. Fake IDs, date shifting, leak scan
 4. Query engine and research question, checked with `verify`
-5. API with the under-10 rule. **Core done: aim for 28 Dec, 7:00 AM IST**
+5. API with the under-10 rule
 6. Bad input demo and remaining tests
 7. Query guard
-8. README, proposal, video. **Submit before 28 Dec, 3:00 PM IST**
-9. Only if time is left: a simple web page for the demo
+8. README, proposal, demo script
 
-If we run late, we drop step 9 first and simplify step 7 second. Steps 1 to 6 are required.
+A simple web page for the demo was planned last and left out.
 
 ## 13. Known limits
 
+- **The clean rows must never be shared.** About 96% of patients have a combination of diagnoses that nobody else has, so a row can point to a person without any name. Only counts are given.
+- The API has no login. It listens on this computer only.
+- The query guard compares pairs only. Its other limits are in section 8.
+- `verify` supports questions with HbA1c only. It finds a drug by its name in the prescription, so it misses brand names that do not contain it.
+- A placeholder of two words in an identity column, such as `not known`, can still stop a run if the same words stand in the release.
 - Anyone holding both the secret key and the raw data can link fake IDs back to patients.
 - Shifted dates still give hints, for example for a patient whose records end close to the last date in the data.
 - 9,908 HbA1c rows are below 4%, which is unusually low. We keep them because they are valid numbers in the source, and they are below the 5.7% cut-off anyway.
 - The brand name list is made by hand. New brands in another folder are reported, not mapped.
 - If a patient's earliest metformin row is rejected, their first date comes from the next valid row.
 
-## 14. AI log so far
+## 14. AI log
 
-To be moved into the proposal and kept up to date.
-
-| AI was used for | What it got wrong | What we changed |
-|---|---|---|
-| Exploring the data and computing the answer two ways | Its step-by-step patient table showed two totals fewer than 10 apart, which reveals a small group | The report shows only the final answer, never the steps |
-| Suggesting bad input rules | It first proposed rejecting an impossible birth date outright | We blank the date and keep the patient, so other counts stay correct |
-| Comparing technologies | Nothing found wrong | Rejected pandas and PostgreSQL |
+What AI was used for, what it got wrong and what changed is in [ai_log.md](ai_log.md).
