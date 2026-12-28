@@ -37,6 +37,12 @@ CASES = [
     ("38265-5", "-3.8", "{T-score}", (-3.8, "{T-score}", None)),
     ("89579-7", "52",   "pg/mL",    (52.0, "pg/mL", None)),
     ("74006-8", "-2.5", "kg",       (-2.5, "kg", None)),                       # weight gained during dialysis
+    ("1742-6",  "1500", "U/L",      (1500.0, "U/L", None)),                    # very high, but possible in a sick patient
+    ("2339-0",  "750",  "mg/dL",    (750.0, "mg/dL", None)),
+    ("2276-4",  "1500", "ug/L",     (1500.0, "ug/L", None)),
+    ("33762-6", "12000", "pg/mL",   (12000.0, "pg/mL", None)),
+    ("10834-0", "81",   "g/L",      (None, None, "value_out_of_range")),       # still strict
+    ("2885-2",  "151",  "g/dL",     (None, None, "value_out_of_range")),
 ]
 
 
