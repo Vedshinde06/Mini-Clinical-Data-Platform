@@ -262,6 +262,14 @@ def test_serve(out):
         assert "SECRET" not in server.stdout.read()                # requests are not printed
 
 
+def test_serve_uses_the_port_of_the_host(monkeypatch):
+    monkeypatch.delenv("PORT", raising=False)
+    assert (cli.read_arguments(["serve"]).host, cli.read_arguments(["serve"]).port) == ("127.0.0.1", 8000)
+    monkeypatch.setenv("PORT", "8080")                             # Cloud Run sets this
+    assert cli.read_arguments(["serve"]).port == 8080
+    assert cli.read_arguments(["serve", "--port", "9000"]).port == 9000
+
+
 def test_serve_on_a_port_in_use(out, capsys):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]

@@ -1,0 +1,13 @@
+# Nothing is uploaded except what is listed here, so raw data, the secret key, logs and reports stay on your computer.
+/*
+!/Dockerfile
+!/requirements.txt
+!/clinic/
+!/config/
+!/questions/
+!/out/
+/out/*
+!/out/release/
+/out/release/*
+!/out/release/research.duckdb
+__pycache__/

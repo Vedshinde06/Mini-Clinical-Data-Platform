@@ -1,6 +1,7 @@
 """The command line: run, verify, serve and break."""
 
 import argparse
+import os
 import socket
 import sys
 from datetime import date
@@ -21,7 +22,7 @@ from clinic.verify import NotSupported, recompute
 
 PROJECT = Path(__file__).parent.parent
 KEY_FILE = PROJECT / "secrets" / "key.txt"
-HOST = "127.0.0.1"        # this computer only, because the API has no login
+HOST = "127.0.0.1"        # this computer only, because the API has no login. Cloud Run needs --host 0.0.0.0.
 
 
 def run_command(args: argparse.Namespace) -> int:
@@ -61,12 +62,12 @@ def verify_command(args: argparse.Namespace) -> int:
 def serve_command(args: argparse.Namespace) -> int:
     """Start the API and keep it running until Ctrl+C. Requests are not printed, because they may hold anything."""
     try:
-        listener = socket.create_server((HOST, args.port))
+        listener = socket.create_server((args.host, args.port))
     except (OSError, OverflowError):
         raise InputError(f"Port {args.port} is not free. Choose another one with --port.") from None
     with listener:
         app = create_app(args.out)
-        print(f"The API is ready. Open http://{HOST}:{args.port}/docs and press Ctrl+C to stop.", flush=True)
+        print(f"The API is ready. Open http://{args.host}:{args.port}/docs and press Ctrl+C to stop.", flush=True)
         uvicorn.Server(uvicorn.Config(app, log_level="critical")).run(sockets=[listener])
     return 0
 
@@ -94,7 +95,8 @@ def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     verify_parser = commands.add_parser("verify", parents=[shared], help="check the answer with a second program")
     verify_parser.set_defaults(action=verify_command)
     serve_parser = commands.add_parser("serve", parents=[release], help="start the query API on this computer")
-    serve_parser.add_argument("--port", type=int, default=8000, help="the port of the API")
+    serve_parser.add_argument("--host", default=HOST, help="who can reach the API. 0.0.0.0 is everyone")
+    serve_parser.add_argument("--port", type=int, default=os.environ.get("PORT", 8000), help="the port of the API")
     serve_parser.set_defaults(action=serve_command)
     break_parser = commands.add_parser("break", help="show what happens to bad inputs, on made-up data")
     break_parser.set_defaults(action=break_command)
