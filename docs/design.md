@@ -6,8 +6,6 @@ Dumroo Hackathon 2026, Problem 3. Status: built, 28 December 2026. This describe
 
 Turn four raw patient files into one clean, private dataset that researchers can query for counts, without anyone learning who a patient is.
 
-**Why we are building it:** to finish in the top 10. Judging is data correctness 25, privacy and safety 25, code quality 20, original thinking 15, demo and explanation 15. Finalists explain and change the code live, so simple code beats clever code.
-
 ### Goals
 - One command runs the whole pipeline on any folder with the same four files.
 - The research question is answered correctly: **66** on the supplied data.
