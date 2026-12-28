@@ -167,6 +167,8 @@ Then use `python -m clinic run --data <folder> --question my_question.json`, or 
 
 ## Put it online (Google Cloud Run)
 
+**Not done yet:** I ran out of time to deploy this project, so it is not online, and the Docker build and the commands below are untested. Nothing else in this README needs them.
+
 Only the code, the lists in `config/` and the finished `out/release/research.duckdb` are uploaded. `.gcloudignore` leaves out everything else: raw CSV files, the secret key, the report and the query log. So use `run` first. In PowerShell, with your own project ID:
 
 ```powershell
