@@ -134,7 +134,7 @@ The guard remembers which fake patient IDs were behind each answer. It refuses a
 
 ## Tests
 
-`python -m pytest -q` runs 352 tests on made-up data, usually in about 45 seconds, or up to 3 minutes on a laptop on battery. One warning about `httpx` is harmless.
+`python -m pytest -q` runs 352 tests on made-up data, usually in about 45 seconds, or over 3 minutes on a laptop on battery. One warning about `httpx` is harmless.
 
 ## Ask a new question or add a filter
 
