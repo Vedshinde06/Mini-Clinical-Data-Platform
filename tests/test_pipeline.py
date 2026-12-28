@@ -174,6 +174,8 @@ def test_outer_folder(published, out, capsys):
     ('{"drug": "metformin", "age_at_first_drug": {"max": true}}', "age_at_first_drug.max"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": 41, "max": 40}}', "min must not be above max."),
     ('{"lab": {"code": "4548-4", "op": "SECRET", "value": 1}}', "lab.op"),
+    ('{"lab": {"code": "4548-4", "op": ">", "value": true}}', "lab.value"),
+    ('{"lab": {"code": "4548-4", "op": ">", "value": "5.7"}}', "lab.value"),
     ("{}", "filter"),
     ('{"drug": SECRET}', "JSON"),
     ("", "JSON"),

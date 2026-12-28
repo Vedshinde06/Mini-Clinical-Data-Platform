@@ -899,6 +899,7 @@ Where this section and a task above differ, this section wins.
 - `queries.rule` is empty for an answered question. `Gate.close()` closes only the log, because the caller opened the database.
 - `Gate.ask` can be called from several threads.
 - **Ages** (changed after a review). An age must be a whole number. `true` and `"18"` were accepted before, because pydantic converts them. A range with `min` above `max` is a mistake with its own message. It used to get the small-group refusal, which hid the mistake.
+- **Lab values** (changed in the last session). A lab value must be a number too. `true` counted as 1.0 and `"5.7"` as 5.7 before.
 
 ### Task 7: checks and leak scan
 - **Identity values** come from the raw tables, so those of rejected rows count too: patient, visit and payer IDs, SSN, licence, passport, address and names, including maiden names. Rows that could not be read at all are in no table, so their values are not in the list.

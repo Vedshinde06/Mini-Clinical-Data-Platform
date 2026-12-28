@@ -11,6 +11,7 @@ SCHEMAS = ("main", "release", "unshifted")
 LONGEST_VALUE = 100
 
 Age = Annotated[int, Field(strict=True, ge=0, le=90)]         # strict: not true or "18". 90 is also every older age
+LabValue = Annotated[FiniteFloat, Field(strict=True)]         # not true or "5.7", and not NaN
 Code = Annotated[str, StringConstraints(max_length=LONGEST_VALUE)]
 DrugName = Annotated[str, StringConstraints(max_length=LONGEST_VALUE, strip_whitespace=True, to_lower=True)]
 
@@ -40,7 +41,7 @@ class LabFilter(StrictModel):
 
     code: Code
     op: Literal[">", ">=", "<", "<="]
-    value: FiniteFloat
+    value: LabValue
     when: Literal["any", "after_first_drug"] = "any"
 
 

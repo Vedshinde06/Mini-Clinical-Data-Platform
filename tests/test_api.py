@@ -106,6 +106,8 @@ def test_twenty_questions_at_the_same_time(client, out):
 @pytest.mark.parametrize("body, sent, field", [
     ('{"lab": {"code": "4548-4", "op": ">", "value": NaN}}', "NaN", "lab.value"),
     ('{"lab": {"code": "4548-4", "op": ">", "value": 1e999}}', "1e999", "lab.value"),
+    ('{"lab": {"code": "4548-4", "op": ">", "value": true}}', "true", "lab.value"),
+    ('{"lab": {"code": "4548-4", "op": ">", "value": "5.7"}}', "5.7", "lab.value"),
     ('{"lab": {"code": "4548-4", "op": "SECRET", "value": 1}}', "SECRET", "lab.op"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": 98765432109876543210}}', "98765", "age_at_first_drug.min"),
     ('{"drug": "metformin", "age_at_first_drug": {"min": NaN}}', "NaN", "age_at_first_drug.min"),

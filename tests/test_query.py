@@ -89,6 +89,17 @@ def test_an_age_is_a_whole_number(end, age):
         Question(drug="metformin", age_at_first_drug={end: age})
 
 
+@pytest.mark.parametrize("value", [True, "5.7"])
+def test_a_lab_value_is_a_number(value):
+    with pytest.raises(ValidationError, match="valid number"):
+        Question(lab={"code": "4548-4", "op": ">", "value": value})
+
+
+@pytest.mark.parametrize("value", [6, 5.7])
+def test_a_lab_value_may_be_whole_or_not(value):
+    assert Question(lab={"code": "4548-4", "op": ">", "value": value}).lab.value == value
+
+
 def test_age_range_must_not_be_reversed():
     with pytest.raises(ValidationError, match="min must not be above max."):
         Question(drug="metformin", age_at_first_drug={"min": 41, "max": 40})
