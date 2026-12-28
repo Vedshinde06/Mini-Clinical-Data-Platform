@@ -43,7 +43,7 @@ def client(out):
 
 def read_log(out, sql):
     """Return the rows that a query finds in the operator's log."""
-    with closing(sqlite3.connect(out / "release" / "queries.sqlite")) as log:
+    with closing(sqlite3.connect(out / "private" / "queries.sqlite")) as log:
         return log.execute(sql).fetchall()
 
 
@@ -170,7 +170,7 @@ def test_failing_database(client, monkeypatch, capsys):
 
 
 def test_failing_log(client, out, capsys):
-    with closing(sqlite3.connect(out / "release" / "queries.sqlite")) as log:
+    with closing(sqlite3.connect(out / "private" / "queries.sqlite")) as log:
         log.execute("DROP TABLE queries")
     reply = client.post("/count", json=RESEARCH)
     assert (reply.status_code, reply.json()) == (500, NO_ANSWER)                   # no answer without a log

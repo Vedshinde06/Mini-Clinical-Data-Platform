@@ -17,7 +17,8 @@ from clinic.report import EXPLANATIONS
 from clinic.sample_data import medication
 from conftest import QUESTION_FILE, TEST_KEY, TODAY
 
-RELEASE_FILES = ["queries.sqlite", "report.md", "research.duckdb"]
+RELEASE_FILES = ["report.md", "research.duckdb"]
+PUBLISHED = ["private", "release"]
 windows_only = pytest.mark.skipif(os.name != "nt", reason="Only Windows refuses to rename a folder in use")
 
 
@@ -65,11 +66,12 @@ def test_run_publishes(published):
     assert (published.result.published, published.result.answer.count) == (True, 21)
     assert len(published.result.checks) == 7 and all(check.passed for check in published.result.checks)
     assert names(published.out / "release") == RELEASE_FILES
-    assert names(published.out) == ["release"]                              # no temporary files left
+    assert names(published.out) == PUBLISHED                                # no temporary files left
+    assert names(published.out / "private") == ["queries.sqlite"]
 
 
 def test_run_stores_everyone_before_its_answer(published):
-    with closing(sqlite3.connect(published.out / "release" / "queries.sqlite")) as log:
+    with closing(sqlite3.connect(published.out / "private" / "queries.sqlite")) as log:
         groups = log.execute("SELECT query_id, count(*) FROM answered_patients GROUP BY 1").fetchall()
         assert groups == [(0, 44), (1, 21)]
         assert log.execute("SELECT id, outcome FROM queries").fetchall() == [(1, "answered")]
@@ -124,7 +126,7 @@ def test_failed_check_keeps_old_release(run_sample, cli_run, out, monkeypatch, c
     assert cli_run() == 1
     printed = capsys.readouterr().out
     assert re.search("leak_scan +FAIL +labs.value_text", printed) and "21" not in printed
-    assert names(out) == ["release"]
+    assert names(out) == PUBLISHED
 
 
 def test_leak_in_the_report_is_found(run_sample, out, monkeypatch):
@@ -198,7 +200,7 @@ def test_left_over_folder_is_deleted(run_sample, out):
     (out / ".tmp-crashed").mkdir(parents=True)
     (out / ".tmp-crashed" / "work.duckdb").write_text("left by a crash")
     run_sample()
-    assert names(out) == ["release"]
+    assert names(out) == PUBLISHED
 
 
 @windows_only
@@ -221,7 +223,7 @@ def test_release_in_use(run_sample, out):
         with pytest.raises(InputError, match="Stop the API, then run again."):
             run_sample()
         assert busy.execute("SELECT count(*) FROM patients").fetchall() == [(44,)]
-    assert names(out) == ["release"] and names(out / "release") == RELEASE_FILES
+    assert names(out) == PUBLISHED and names(out / "release") == RELEASE_FILES
 
 
 @windows_only

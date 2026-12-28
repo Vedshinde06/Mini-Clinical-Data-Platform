@@ -110,10 +110,17 @@ def find_release(out_dir: Path) -> Path:
     return release
 
 
-def ask(release: Path, question: Question) -> Answer:
-    """Ask the research question through a new Gate, so it is the first question in the log of this release."""
-    with duckdb.connect(str(release / "research.duckdb"), read_only=True) as con:
-        with closing(Gate(con, release / "queries.sqlite")) as gate:
+def log_file(out_dir: Path) -> Path:
+    """Return the path of the private log. It stands outside the release, because it lists the patients of each answer."""
+    folder = out_dir / "private"
+    folder.mkdir(exist_ok=True)
+    return folder / "queries.sqlite"
+
+
+def ask(out_dir: Path, question: Question) -> Answer:
+    """Ask a question through a new Gate on the release in this folder."""
+    with duckdb.connect(str(find_release(out_dir) / "research.duckdb"), read_only=True) as con:
+        with closing(Gate(con, log_file(out_dir))) as gate:
             return gate.ask(question)
 
 
@@ -131,9 +138,9 @@ def publish(new: Path, release: Path, aside: Path) -> None:
 
 
 def build(
-    con: duckdb.DuckDBPyConnection, data_dir: Path, new: Path, key: bytes, question: Question, today: date
+    con: duckdb.DuckDBPyConnection, data_dir: Path, work: Path, key: bytes, question: Question, today: date
 ) -> tuple[Answer, int, list[CheckResult]]:
-    """Do steps 1 to 6: make the three release files in the folder `new`, and check them."""
+    """Do steps 1 to 6: make the release and its private log in the folder `work`, and check the release."""
     with step(1, "Reading the files"):
         load(con, data_dir)
     with step(2, "Checking rows"):
@@ -145,13 +152,13 @@ def build(
         build_release(con, key)
         build_release(con, key, "unshifted", shift=False)
     with step(5, "Answering the question"):
-        export_release(con, new / "research.duckdb")
-        answer = ask(new, question)
+        export_release(con, work / "release" / "research.duckdb")
+        answer = ask(work, question)
         exact = len(matching_patients(con, question, "release"))
     with step(6, "Running the checks"):
         text = report.render(con, answer)
         checks = run_checks(con, question, {"report.md": text})
-        (new / "report.md").write_text(text + report.checks_section(checks), encoding="utf-8")
+        (work / "release" / "report.md").write_text(text + report.checks_section(checks), encoding="utf-8")
     return answer, exact, checks
 
 
@@ -165,11 +172,12 @@ def run(data_dir: Path, out_dir: Path, key_file: Path, question_file: Path, toda
     try:
         (work / "release").mkdir()
         with duckdb.connect(str(work / "work.duckdb")) as con:
-            answer, exact, checks = build(con, data_dir, work / "release", key, question, today or date.today())
+            answer, exact, checks = build(con, data_dir, work, key, question, today or date.today())
         published = all(check.passed for check in checks)
         if published:
             with step(7, "Publishing"):
                 publish(work / "release", out_dir / "release", work / "old release")
+                publish(work / "private", out_dir / "private", work / "old private")          # the history starts again
     finally:
         delete_working_folder(work)
     return RunResult(answer, exact, checks, published, time.perf_counter() - start)

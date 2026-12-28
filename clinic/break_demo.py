@@ -16,7 +16,7 @@ from pathlib import Path
 import duckdb
 
 from clinic.errors import InputError
-from clinic.pipeline import ask, find_release, run
+from clinic.pipeline import ask, find_release, log_file, run
 from clinic.privacy import fake_id, load_key
 from clinic.query import RESEARCH_FILE, Question, load_question, matching_patients
 from clinic.report import answer_text
@@ -115,7 +115,7 @@ def future_birth_date(folder: Path) -> tuple[str, bool]:
         counted = key in matching_patients(con, question)
         counted_at_any_age = key in matching_patients(con, any_age)
     response = (f"Birth date: {birth_date or 'blank'}. Patient {'counted' if counted else 'not counted'} "
-                f"in the answer of {ask(release, question).count} patients")
+                f"in the answer of {ask(folder / 'out', question).count} patients")
     return response, birth_date is None and counted_at_any_age and not counted
 
 
@@ -134,17 +134,17 @@ def repeated_row(folder: Path) -> tuple[str, bool]:
 
 def question_about_one_patient(folder: Path) -> tuple[str, bool]:
     """Case 7: only one patient has this diagnosis."""
-    answer = ask(find_release(folder / "out"), Question(diagnosis=RARE_CONDITION["CODE"]))
+    answer = ask(folder / "out", Question(diagnosis=RARE_CONDITION["CODE"]))
     return answer.message or f"Answered: {answer.count}", answer.status == "refused" and answer.count is None
 
 
 def two_close_questions(folder: Path) -> tuple[str, bool]:
     """Case 8: the second question adds only the results of exactly 5.7. Subtracting would show how many there are."""
-    release, question = find_release(folder / "out"), load_question(RESEARCH_FILE)
+    out, question = folder / "out", load_question(RESEARCH_FILE)
     with_the_limit = question.lab.model_copy(update={"op": ">="})
-    first = ask(release, question)
-    second = ask(release, question.model_copy(update={"lab": with_the_limit}))
-    with closing(sqlite3.connect(release / "queries.sqlite")) as log:
+    first = ask(out, question)
+    second = ask(out, question.model_copy(update={"lab": with_the_limit}))
+    with closing(sqlite3.connect(log_file(out))) as log:
         [(reason,)] = log.execute("SELECT rule FROM queries ORDER BY id DESC LIMIT 1").fetchall()
     response = f"First: {answer_text(first)}. Second: {answer_text(second)} Private log: {reason}"
     return response, (first.status, second.status, reason) == ("ok", "refused", "too_close")

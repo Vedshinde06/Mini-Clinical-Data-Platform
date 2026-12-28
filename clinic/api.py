@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from clinic.guard import Answer, Gate
-from clinic.pipeline import find_release
+from clinic.pipeline import find_release, log_file
 from clinic.privacy import MIN_GROUP
 from clinic.query import RESEARCH_FILE, AgeRange, LabFilter, Question
 
@@ -96,7 +96,7 @@ def create_app(out_dir: Path) -> FastAPI:
     """Return the API on the published release. It keeps the files open until the app stops."""
     release = find_release(out_dir)
     con = duckdb.connect(str(release / "research.duckdb"), read_only=True)
-    gate = Gate(con, release / "queries.sqlite")
+    gate = Gate(con, log_file(out_dir))
     catalog = build_catalog(con)                                               # a release never changes
 
     @asynccontextmanager
