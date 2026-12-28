@@ -30,7 +30,7 @@ python -m clinic serve                     # the query API, until you press Ctrl
 
 `break` is the quickest way to see it work, because it makes its own data. The other commands need the data, which is not in this repo. `<folder>` is the unzipped folder that directly holds `patients.csv`, `conditions.csv`, `medications.csv` and `observations.csv`. Put quotation marks around a path with spaces.
 
-`run` takes 20 to 50 seconds, or longer on a laptop on battery. It publishes three files in `out/release/`: the clean database `research.duckdb`, the report `report.md`, and `queries.sqlite`, the private log of all questions. While `serve` runs, open http://127.0.0.1:8000/docs. That page needs the internet, the API itself does not.
+`run` takes 20 to 50 seconds, or longer on a laptop on battery. It publishes two files in `out/release/`: the clean database `research.duckdb` and the report `report.md`. The log of all questions, `out/private/queries.sqlite`, stands apart, because it lists the fake patient IDs behind each answer. Do not share it. While `serve` runs, open http://127.0.0.1:8000/docs. That page needs the internet, the API itself does not.
 
 ## What you get
 
@@ -73,7 +73,7 @@ clean database  -->  query guard  -->  a count, or a refusal
 
 - `run` does all of this. It prints seven steps, because answering the question and publishing are shown too.
 - `verify` reads the CSV files again in plain Python and compares its count with the release.
-- `serve` starts the query API, on this computer only.
+- `serve` starts the query API. Without `--host` it can be reached from this computer only.
 - `break` shows ten bad inputs on made-up data.
 
 ## Cleaning rules
@@ -99,6 +99,7 @@ The rows are from the supplied data. Every `run` counts them again and writes th
 | HbA1c in mmol/mol | Convert to % | 0 |
 | Unknown unit, or a number that is impossible in its unit | Reject the row. We never guess. | 0 |
 | Drug name with strength, form, salt or brand | Reduce to its ingredients | 371,210 |
+| Unknown drug name with a known ingredient in it | Count the ingredient, flag the row | 0 |
 | Text over 200 characters, such as a heart trace | Withhold the text, keep the row | 2,144 |
 
 Of 3,539 patients, 35,874 diagnoses, 371,210 prescriptions and 1,480,409 lab results, only the 1,249 repeats are left out.
@@ -117,6 +118,24 @@ Two harmless answers can be subtracted. A made-up example: one question returns 
 
 The guard remembers which fake patient IDs were behind each answer. It refuses a question if its group differs from the group of any earlier answer by 1 to 9 patients. The history is saved, so a restart does not clear it. The refusal looks the same as for a small group, and only the private log says why. It compares **pairs only**: three or more questions together can still reveal a small group.
 
+## Ask in plain English (optional)
+
+`POST /ask` turns a question in words into filters. It never counts anything.
+
+1. A language model at Groq (`openai/gpt-oss-120b`) puts the question into the filter form, with medical terms as words. It gets only the question: no data, no codes, no results. Do not type anything about a real person.
+2. Our program finds the codes in the catalog. If a term fits none or several, it returns the choices.
+3. Every word and number of the question must have a place in the filters. If not, the question is refused and the words are named, so no condition is lost unseen. This is strict on purpose: write "aged 65 or over", not "elderly".
+4. You get the filters and a sentence that says what they count. Read it, because a word can still be understood in the wrong way. If it is right, send the filters to `POST /count`.
+
+It needs a key in the environment, and it is limited to 300 characters and 5 questions a minute for all visitors together. Without a key, `/ask` says that it is disabled and everything else works.
+
+```powershell
+$env:GROQ_API_KEY = "<your key>"
+python -m clinic serve
+```
+
+`GET /codes?q=diabetes` searches the codes and names without AI. It shows no counts, and only terms of at least 10 patients.
+
 ## Bad inputs
 
 | # | Bad input | Response |
@@ -134,7 +153,7 @@ The guard remembers which fake patient IDs were behind each answer. It refuses a
 
 ## Tests
 
-`python -m pytest -q` runs 352 tests on made-up data, usually in about 45 seconds, or over 3 minutes on a laptop on battery. One warning about `httpx` is harmless.
+`python -m pytest -q` runs 432 tests on made-up data, usually in about a minute, or over 3 minutes on a laptop on battery. One warning about `httpx` is harmless. The tests never call Groq: a stand-in plays the model.
 
 ## Ask a new question or add a filter
 
@@ -146,6 +165,32 @@ Save a question as a JSON file, such as `my_question.json`, with one or more of 
 
 Then use `python -m clinic run --data <folder> --question my_question.json`, or send the same text to `POST /count`. `GET /catalog` lists the diagnoses, drugs and tests you can use. To add a new kind of filter, follow the four steps in the comment `HOW TO ADD A FILTER` in `clinic/query.py`.
 
+## Put it online (Google Cloud Run)
+
+Only the code, the lists in `config/` and the finished `out/release/research.duckdb` are uploaded. `.gcloudignore` leaves out everything else: raw CSV files, the secret key, the report and the query log. So use `run` first. In PowerShell, with your own project ID:
+
+```powershell
+$P = "<project ID>"; $R = "asia-south1"
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com --project $P
+$SA = "$(gcloud projects describe $P --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+gcloud projects add-iam-policy-binding $P --member="serviceAccount:$SA" --role="roles/run.builder" --condition=None
+
+# the Groq key, for /ask
+gcloud secrets create groq-api-key --replication-policy=automatic --project $P
+Read-Host "Groq key" | gcloud secrets versions add groq-api-key --data-file=- --project $P
+gcloud secrets add-iam-policy-binding groq-api-key --member="serviceAccount:$SA" --role="roles/secretmanager.secretAccessor" --project $P
+
+gcloud meta list-files-for-upload     # look before you upload: one file from out/, and no other data
+gcloud run deploy clinic --source . --project $P --region $R --allow-unauthenticated --max-instances 1 --memory 1Gi --set-secrets "GROQ_API_KEY=groq-api-key:latest"
+```
+
+Leave out `--set-secrets` and the three lines about the key to deploy without `/ask`.
+
+**Online, the query guard is weaker:**
+- The query history is lost when the instance restarts. Cloud Run also stops an instance that nobody uses for a while. After that, two questions that are too close can both be answered, one before and one after. `--min-instances 1` makes this rarer, but costs money.
+- All visitors share one history, so one visitor's questions can block another's. That is also why there is never more than one instance: two would not know each other's answers.
+- There is no login, and anyone with the address can ask.
+
 ## Project layout
 
 - In `clinic/`, `cli.py`: the four commands. `pipeline.py`: runs the steps and publishes the release.
@@ -153,18 +198,20 @@ Then use `python -m clinic run --data <folder> --question my_question.json`, or 
 - `units.py`: one unit per lab test. `drugs.py`: generic drug names.
 - `privacy.py`: fake IDs, shifted dates, approved columns. `check.py`: the seven checks.
 - `query.py`: the questions and their filters. `guard.py`: the only way to get an answer.
+- `catalog.py`: the codes and names of at least 10 patients. `ask.py`: from words to filters.
 - `report.py`: writes `report.md`. `rowlog.py`: the log of changed and rejected rows.
 - `verify.py`: the second program. `api.py`: the query API.
 - `break_demo.py`: the ten bad inputs. `sample_data.py`: the made-up dataset. `errors.py`: the error that is safe to show.
-- `config/`: units and drug names. `questions/`: the research question. `tests/`: the tests.
+- `config/`: units, drug names and everyday medical terms. `Dockerfile`, `.gcloudignore`, `.dockerignore`: for Cloud Run. `questions/`: the research question. `tests/`: the tests.
 
 ## Limits
 
 1. The query guard compares pairs only, and it refuses about 1 in 8 ordinary questions.
 2. The clean rows must never be shared. About 96% of patients have a combination of diagnoses that nobody else has.
-3. The API has no login, so it listens on this computer only.
+3. The API has no login, so by default it listens on this computer only. Online, the query history is lost at every restart and all visitors share it.
 4. Anyone with both the secret key and the raw data can link fake IDs back to patients.
-5. `verify` supports HbA1c questions only, and finds a drug by its name in the prescription.
+5. `verify` supports HbA1c questions only, finds a drug by its name in the prescription, and says "not supported" for a filter it does not know.
+6. `/ask` makes sure that no word is dropped, not that every word is understood. The person has to read the readback.
 
 All limits and the reasons for each choice are in [docs/design.md](docs/design.md). What AI was used for, and what it got wrong, is in [docs/ai_log.md](docs/ai_log.md).
 

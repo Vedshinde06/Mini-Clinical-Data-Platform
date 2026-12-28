@@ -18,7 +18,7 @@ Turn four raw patient files into one clean, private dataset that researchers can
 
 ### Not goals
 - User accounts, cloud hosting, live data feeds or a large web app.
-- An AI model inside the pipeline. Cleaning must give the same result every time, and this avoids API keys.
+- An AI model inside the pipeline. Cleaning must give the same result every time. AI is used in one optional place, `/ask`, which only helps to write a question (section 7).
 - Judging whether a medical value is healthy. We only check that it is usable.
 
 ### What would make this a failure
@@ -58,24 +58,24 @@ The seven checks are:
 | `known_patients` | Every released record belongs to a released patient |
 | `one_unit_per_test` | Every listed lab test has one unit |
 | `unique_fake_ids` | There are as many different fake IDs as different original IDs |
-| `drug_match` | No prescription that names the drug of the question was missed |
+| `drug_match` | Every prescription that names the drug of the question has an ingredient with that word in it |
 | `date_shift_same_answer` | The real and the shifted dates give exactly the same patients |
 | `leak_scan` | No real ID, full name or address stands in any output (section 5) |
 
 The steps work in a temporary database, `work.duckdb`, which holds all four files. It is deleted when the run ends, even if the run fails. `run` prints seven steps, because answering the question and publishing are shown too.
 
-A release is the folder `out/release/` with three files: `research.duckdb`, `report.md` and `queries.sqlite`, the private log. A new release replaces the old one as a whole, and if that fails, the old one stays. The API opens `research.duckdb` read-only and writes only to the private log.
+A release is the folder `out/release/` with two files: `research.duckdb` and `report.md`. A new release replaces the old one as a whole, and if that fails, the old one stays. The private log, `out/private/queries.sqlite`, stands outside the release, because it lists the fake patient IDs behind each answer. It starts again with each release. The API opens `research.duckdb` read-only and writes only to the private log.
 
 ### Commands
 ```
 pip install -r requirements.txt
 python -m clinic run --data <folder>      # the whole pipeline + research answer
-python -m clinic serve                    # the query API, on this computer only
+python -m clinic serve                    # the query API, by default on this computer only
 python -m clinic break                    # the bad input demo, on made-up data
 python -m clinic verify --data <folder>   # independent check of the answer
 ```
 
-Options: `--out` for the folder of the release, `--question` for another question file (`run` and `verify`), `--show-exact` (`run`) and `--port` (`serve`).
+Options: `--out` for the folder of the release, `--question` for another question file (`run` and `verify`), `--show-exact` (`run`), `--host` and `--port` (`serve`). Without `--port`, `serve` uses the variable `PORT` if there is one, and otherwise 8000.
 
 `verify` recomputes the answer from the raw CSVs in plain Python, sharing no code with the pipeline, and compares the two. This checks the answer on any folder without writing the expected number into the code. If the two differ, it prints no numbers, because two close totals can be subtracted.
 
@@ -126,7 +126,7 @@ Row counts are from the supplied files. The pipeline counts the rows of each rul
 Any record whose patient is not in `patients.csv` is rejected. The supplied data has none.
 
 ### Units
-`config/units.csv` lists each numeric test with its one correct unit and a wide possible range. The range exists to catch wrong units, not to judge health.
+`config/units.csv` lists each numeric test with its one correct unit and a wide possible range. The range exists to catch wrong units, not to judge health. The upper limits come from the supplied data and are wide: at least 30 times its highest value for blood, urine and allergy results, so very sick patients in another folder still fit. HbA1c, globulin and total protein have a strict range, because there the range tells two units apart.
 
 1. Treat different spellings of a unit as the same, such as `[iU]/L` and `U/L`. This fixes 50 rows.
 2. If the unit has a known conversion, convert it. HbA1c in mmol/mol becomes % using `0.09148 x value + 2.152`, rounded to one decimal place like the source data.
@@ -143,9 +143,10 @@ A numeric test missing from `units.csv` is kept and flagged, but no question can
 
 ### Drug names
 1. Lowercase the name, then remove strength, form, salt and bracketed brand. The `amLODIPine` and `Amlodipine` names both become `amlodipine`.
-2. Use `config/drug_brands.csv` for brand-only names such as Yaz, Mirena and Verzenio, and for the few names the rules clean badly. The supplied data has 164 different names. The list has 28 entries, and 16 of them are brand-only.
+2. Use `config/drug_brands.csv` for brand-only names such as Yaz, Mirena and Verzenio, and for the few names the rules clean badly. The supplied data has 164 different names. The list has 29 entries, and 17 of them are brand-only.
 3. Store combination drugs once per ingredient, so a metformin combination still counts as metformin.
-4. Compare the result with the known names in `config/ingredients.txt`. Keep, flag and report a name that is not there. Do not guess. The supplied data has none.
+4. Compare the result with the known names in `config/ingredients.txt`. Keep, flag and report a name that is not there. The supplied data has none.
+5. If a known ingredient stands in an unknown name as a whole word, such as in "Compounded metformin blend", count it as that ingredient. The row is still flagged.
 
 As a safety check, every prescription whose raw name contains the drug of the question must have an ingredient that contains it too.
 
@@ -195,9 +196,18 @@ As a safety check, every prescription whose raw name contains the drug of the qu
 |---|---|
 | `POST /count` | A patient count, or a refusal |
 | `GET /catalog` | Names and codes of diagnoses, drugs and tests with at least 10 patients, without counts |
+| `GET /codes?q=` | The same, but only what matches a text |
+| `POST /ask` | Filters and a readback for a question in words, or the reason why not. Never a count. Needs `GROQ_API_KEY`. |
 | `GET /health` | Whether the service is running |
 
-`serve` listens on this computer only, because the API has no login. `/docs` is a page to try it in a browser. That page loads its scripts from the internet, the API itself does not need it.
+**`/codes?q=`** searches the catalog. **`/ask`** turns a question in words into filters, and counts nothing.
+- A language model at Groq gets the question and our instructions, never data, codes or results. It must reply in a fixed form, with medical terms as words. A term or number that is not in the question is refused. One retry, 10 seconds each.
+- Our program looks the terms up in the catalog, with a short list of everyday words in `config/terms.csv`. None or several codes: the person gets the choices.
+- Every word and number of the question must have a place in the filters, otherwise it is named and the question is refused. This is the row accounting of section 3, applied to words. We do not trust the model to report what it left out.
+- The readback is written from the filters, not by the model. The person confirms by sending the filters to `/count`, through the same Gate as every question.
+- At most 300 characters, and 5 questions a minute for all visitors together. Text that looks like an ID is not sent.
+
+`serve` listens on this computer only unless `--host` says otherwise, because the API has no login. `/docs` is a page to try it in a browser. That page loads its scripts from the internet, the API itself does not need it.
 
 Researchers send filters, never SQL. The research question is a file, `questions/metformin_hba1c.json`:
 
@@ -229,7 +239,7 @@ If the research answer itself is under 10 on another folder, `run` withholds it 
 - A refused question gave nothing away, so later questions are not compared with it.
 - The reply is the same as for a group under 10. Only the operator's private log says `too_close`.
 
-**How it works.** The history is part of the private log in the release folder, and the API never shows it. The size of a difference is the size of the old group + the size of the new group - 2 x the patients in both, and one SQL query works it out for every earlier answer. With 1,000 stored answers this took about 0.14 seconds.
+**How it works.** The history is part of the private log, and the API never shows it. The size of a difference is the size of the old group + the size of the new group - 2 x the patients in both, and one SQL query works it out for every earlier answer. With 1,000 stored answers this took about 0.14 seconds.
 
 Comparing and saving is one SQLite transaction, and the answer goes out only after it is saved. So a restart does not clear the history, two people cannot team up, and two servers on the same release cannot each answer one half of a pair. If the log cannot be written, there is no answer.
 
@@ -242,9 +252,10 @@ Comparing and saving is one SQLite transaction, and the answer goes out only aft
 - **It blocks some honest questions.** On the supplied data we asked the research question, and then for every diagnosis, drug and test in the catalog in a random order. About 1 in 8 was refused as too close, and between 11% and 13% in five different orders. Which ones are refused depends on what was asked before.
 - **The history is shared.** One person's questions can block another's.
 - **Each `run` starts a new history**, so only the operator can reset it. Answers from before and after a new `run` are not compared with each other.
+- **Online, a restart clears the history**, because Cloud Run keeps no files. Two close questions can then both be answered, one before and one after.
 - **`verify` does not use the guard.** It prints a count of 10 or more for any question file, because it needs the raw files, and whoever has those can count for themselves.
 
-A production system would add a query budget per researcher, noise in the answers and human review.
+A production system would add fixed age bands, rounded counts, a query budget per researcher and human review. None of these are built.
 
 ## 9. Bad inputs
 
@@ -271,7 +282,7 @@ A production system would add a query budget per researcher, noise in the answer
 - Date shifting: the same answer before and after.
 - By hand: a full run on the supplied data, then `verify`.
 
-`python -m pytest -q` runs all 352 tests, usually in about 45 seconds.
+`python -m pytest -q` runs all 432 tests, usually in about a minute. The language model is always replaced by a stand-in.
 
 ## 11. Project layout
 
@@ -287,14 +298,15 @@ clinic/
   query, guard              the questions, and the only way to get an answer
   report, rowlog            the report, and the log of changed and rejected rows
   verify                    the second program
-  api                       the query API
+  api, catalog              the query API, and the codes it may show
+  ask                       from a question in words to filters
   break_demo, sample_data   the bad input demo and its made-up data
   errors                    the one error type that is safe to show
-config/                     units.csv, unit_conversions.csv, drug_brands.csv, ingredients.txt
+config/                     units.csv, unit_conversions.csv, drug_brands.csv, ingredients.txt, terms.csv
 questions/                  metformin_hba1c.json
 tests/
 docs/                       design.md, plan.md, ai_log.md, proposal.md, demo_script.md
-README.md   requirements.txt   .gitignore
+README.md   requirements.txt   .gitignore   Dockerfile   .gcloudignore   .dockerignore
 ```
 
 `.gitignore` covers the data folder, all CSVs except `config/`, outputs, `secrets/`, and all PDF and DOCX files.
@@ -315,9 +327,10 @@ A simple web page for the demo was planned last and left out.
 ## 13. Known limits
 
 - **The clean rows must never be shared.** About 96% of patients have a combination of diagnoses that nobody else has, so a row can point to a person without any name. Only counts are given.
-- The API has no login. It listens on this computer only.
+- The API has no login. By default it listens on this computer only.
+- `/ask` makes sure that no word is dropped, not that every word is understood. That is why it shows a readback and counts nothing.
 - The query guard compares pairs only. Its other limits are in section 8.
-- `verify` supports questions with HbA1c only. It finds a drug by its name in the prescription, so it misses brand names that do not contain it.
+- `verify` supports questions with HbA1c only. It finds a drug by its name in the prescription, so it misses brand names that do not contain it. It says "not supported" for a filter it does not know.
 - A placeholder of two words in an identity column, such as `not known`, can still stop a run if the same words stand in the release.
 - Anyone holding both the secret key and the raw data can link fake IDs back to patients.
 - Shifted dates still give hints, for example for a patient whose records end close to the last date in the data.
