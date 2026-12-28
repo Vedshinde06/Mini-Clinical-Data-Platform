@@ -32,7 +32,7 @@ EXPLANATIONS = {
     "value_withheld": "A long text, such as a heart trace. The text is withheld, the row kept.",
     "test_not_listed": "This test has no checked unit. Kept, but no question can use it.",
     "drug_name_cleaned": "The name was reduced to its ingredients.",
-    "drug_not_recognised": "The name was not recognised. Kept and flagged.",
+    "drug_not_recognised": "The name, or a part of it, was not recognised. Kept and flagged.",
 }
 
 

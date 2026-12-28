@@ -66,6 +66,27 @@ def test_unknown_name_is_kept_and_flagged(con, prepared):
     assert con.execute("SELECT count(*) FROM med_ingredients WHERE ingredient = 'newdrugol'").fetchall() == [(1,)]
 
 
+@pytest.mark.parametrize("raw, stored, flagged", [
+    ("Metformin HCl 500 MG Oral Tablet", ["metformin"], False),
+    ("metformin hydrochloride 500 MG Film Coated Tablet", ["metformin"], False),
+    ("Osmotic 24 HR Metformin hydrochloride 500 MG Extended Release Oral Tablet", ["metformin"], False),
+    ("Glucophage 500 MG Oral Tablet", ["metformin"], False),
+    ("Metformin/Glipizide 500 MG Oral Tablet", ["glipizide", "metformin"], True),               # glipizide is not listed
+    ("Metformin/ 500 MG Oral Tablet", ["metformin"], True),
+    ("Compounded metformin blend 500 MG", ["metformin"], True),                                 # unknown words
+    ("Compounded ethinyl estradiol blend", ["ethinyl estradiol"], True),                        # not estradiol as well
+    ("Metforminol 500 MG Oral Tablet", ["metforminol"], True),                                  # another word
+])
+def test_known_ingredient_in_an_unknown_name_counts(con, prepared, raw, stored, flagged):
+    prepared({"medications": [medication(1, DESCRIPTION=raw, REASONCODE="new name")]})
+    rows = con.execute("""
+        SELECT ingredient FROM norm_medications JOIN med_ingredients USING (row_no)
+        WHERE REASONCODE = 'new name' ORDER BY ingredient
+    """).fetchall()
+    assert [ingredient for (ingredient,) in rows] == stored
+    assert con.execute("SELECT count(*) > 0 FROM row_log").fetchall() == [(flagged,)]
+
+
 def test_row_without_a_drug_name_is_kept_and_flagged(con, prepared):
     prepared({"medications": [medication(1, DESCRIPTION="", REASONCODE="blank name")]})
     names = con.execute("SELECT drug_name FROM norm_medications WHERE REASONCODE = 'blank name'").fetchall()

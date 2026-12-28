@@ -13,15 +13,16 @@ NDA_NUMBER = re.compile(r"\bnda\d+\b")                    # nda020503
 STRENGTH = re.compile(r"\b\d+(\.\d+)?\s*(mg|ml|unt|actuat|hr|day)(/(ml|actuat|hr))?\b")      # 0.09 mg/actuat, 24 hr
 
 SALT_WORDS = {
-    "acetate", "bitartrate", "hydrobromide", "hydrochloride", "maleate", "monohydrate", "potassium", "propionate",
-    "sodium", "succinate", "sulfate",
+    "acetate", "bitartrate", "hcl", "hydrobromide", "hydrochloride", "maleate", "monohydrate", "potassium",
+    "propionate", "sodium", "succinate", "sulfate",
     "hydrocholoride",                                     # spelled this way in the source data
 }
 FORM_WORDS = {
-    "abuse-deterrent", "auto-injector", "capsule", "chewable", "cream", "delayed", "dose", "drug", "dry", "extended",
-    "implant", "inhalant", "inhalation", "inhaler", "injectable", "injection", "injector", "intrauterine", "metered",
-    "mucosal", "oral", "pack", "patch", "pen", "powder", "prefilled", "release", "solution", "spray", "suspension",
-    "syringe", "system", "tablet", "topical", "transdermal",
+    "abuse-deterrent", "auto-injector", "capsule", "chewable", "coated", "cream", "delayed", "disintegrating", "dose",
+    "drug", "dry", "er", "extended", "film", "implant", "inhalant", "inhalation", "inhaler", "injectable",
+    "injection", "injector", "intrauterine", "metered", "modified", "mucosal", "oral", "osmotic", "pack", "patch",
+    "pen", "powder", "prefilled", "release", "solution", "spray", "suspension", "syringe", "system", "tablet",
+    "topical", "transdermal",
 }
 
 
@@ -54,6 +55,16 @@ def clean_drug_name(raw: str, brands: list[tuple[str, list[str]]]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def known_inside(name: str, known: set[str]) -> list[str]:
+    """Return the known ingredients that stand in an unknown name as whole words. A part without any stays as it is."""
+    found = []
+    for part in filter(str.strip, name.split("/")):
+        inside = [each for each in known if re.search(rf"\b{re.escape(each)}\b", part)]
+        longest = [each for each in inside if not any(each != other and each in other for other in inside)]
+        found += sorted(longest) or [part.strip()]
+    return found
+
+
 def save_drug_names(con: duckdb.DuckDBPyConnection, config_dir: Path) -> None:
     """Create drug_names: each distinct raw name once, with its ingredients and whether we know them all."""
     brands, known = read_brands(config_dir), read_ingredients(config_dir)
@@ -63,7 +74,9 @@ def save_drug_names(con: duckdb.DuckDBPyConnection, config_dir: Path) -> None:
     rows = []
     for (raw,) in raw_names:
         ingredients = clean_drug_name(raw, brands)
-        rows.append((raw, ingredients, bool(ingredients) and known.issuperset(ingredients)))
+        recognised = bool(ingredients) and known.issuperset(ingredients)
+        parts = [part for name in ingredients for part in ([name] if name in known else known_inside(name, known))]
+        rows.append((raw, list(dict.fromkeys(parts)), recognised))
     if rows:
         con.executemany("INSERT INTO drug_names VALUES (?, ?, ?)", rows)
 
