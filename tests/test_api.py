@@ -17,7 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clinic import cli, guard
-from clinic.api import build_catalog, create_app
+from clinic.api import create_app
+from clinic.catalog import build_catalog
 from clinic.errors import InputError
 from clinic.guard import REFUSAL
 from clinic.sample_data import condition, lab

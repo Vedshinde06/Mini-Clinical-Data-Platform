@@ -1,0 +1,21 @@
+filter,term,code
+diagnosis,diabetes,44054006
+diagnosis,diabetics,44054006
+diagnosis,type 2 diabetes,44054006
+diagnosis,type ii diabetes,44054006
+diagnosis,type 2 diabetes mellitus,44054006
+diagnosis,t2dm,44054006
+diagnosis,high blood pressure,59621000
+drug,glucophage,metformin
+drug,paracetamol,acetaminophen
+lab,hba1c,4548-4
+lab,haemoglobin a1c,4548-4
+lab,glycated hemoglobin,4548-4
+lab,glycated haemoglobin,4548-4
+lab,bmi,39156-5
+lab,ldl,18262-6
+lab,ldl cholesterol,18262-6
+lab,hdl,2085-9
+lab,hdl cholesterol,2085-9
+lab,egfr,33914-3
+lab,pulse,8867-4

@@ -1,6 +1,7 @@
 """The query API. It answers questions with a count or a refusal, and every question goes through the Gate."""
 
 import json
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,38 +9,29 @@ from pathlib import Path
 from typing import Annotated
 
 import duckdb
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from clinic.ask import AskReply, ModelError, RateLimit, make_filters, read_terms
+from clinic.catalog import Catalog, build_catalog
 from clinic.guard import Answer, Gate
-from clinic.pipeline import find_release, log_file
-from clinic.privacy import MIN_GROUP
+from clinic.pipeline import CONFIG_DIR, find_release, log_file
 from clinic.query import RESEARCH_FILE, AgeRange, LabFilter, Question
 
 FIELDS = {*Question.model_fields, *AgeRange.model_fields, *LabFilter.model_fields}
 NO_ANSWER = "The question could not be answered."
+LONGEST_QUESTION = 300    # characters, for /ask
+ASKS_PER_MINUTE = 5       # for all visitors together. Groq's free plan allows 10 calls, and a question may take two.
+ASK_IS_OFF = "/ask is disabled, because GROQ_API_KEY is not set. Everything else works. Use /codes and /count."
+ASK_IS_BUSY = "Too many questions in the last minute. Wait a moment, or use /codes and /count."
+ASK_FAILED = "The question could not be read. Try other words, with numbers as digits, or use /codes and /count."
 DESCRIPTION = """
 Ask how many patients match a question. The answer is only ever a count.
 A question about a small group is refused, and every refusal looks the same.
 """
 OPEN_FORMS = {"docExpansion": "full", "tryItOutEnabled": True}                 # so the example needs one click
-
-
-class Entry(BaseModel):
-    """A code that can be used in a question, with its name."""
-
-    code: str
-    name: str
-
-
-class Catalog(BaseModel):
-    """Everything that can be asked about."""
-
-    diagnoses: list[Entry]
-    drugs: list[str]
-    tests: list[Entry]
 
 
 class Mistake(BaseModel):
@@ -55,32 +47,10 @@ class Mistakes(BaseModel):
     detail: list[Mistake]
 
 
-def common_codes(con: duckdb.DuckDBPyConnection, codes_sql: str) -> list[Entry]:
-    """Return each code of at least 10 patients once, with its most common name. codes_sql gives code and name."""
-    rows = con.execute(f"""
-        WITH events AS ({codes_sql}),
-        common AS (SELECT code FROM events GROUP BY code HAVING count(DISTINCT patient_key) >= {MIN_GROUP}),
-        names AS (SELECT code, name, count(*) AS uses FROM events JOIN common USING (code) GROUP BY code, name)
-        -- any_value skips a blank name. A code without any name is its own name.
-        SELECT code, coalesce(any_value(name ORDER BY uses DESC, name), code) AS chosen_name
-        FROM names GROUP BY code ORDER BY chosen_name, code
-    """).fetchall()
-    return [Entry(code=code, name=name) for code, name in rows]
+class AskBody(BaseModel):
+    """A question in words."""
 
-
-def build_catalog(con: duckdb.DuckDBPyConnection) -> Catalog:
-    """Return the diagnoses, drugs and listed tests of at least 10 patients, without any counts."""
-    drugs = con.execute(f"""
-        SELECT ingredient FROM first_drug_use
-        GROUP BY ingredient HAVING count(DISTINCT patient_key) >= {MIN_GROUP} ORDER BY ingredient
-    """).fetchall()
-    return Catalog(
-        diagnoses=common_codes(con, "SELECT patient_key, snomed_code AS code, name FROM diagnoses"),
-        drugs=[drug for (drug,) in drugs],
-        tests=common_codes(con, """
-            SELECT patient_key, loinc_code AS code, test_name AS name FROM labs WHERE test_listed
-        """),
-    )
+    question: Annotated[str, Field(min_length=1, max_length=LONGEST_QUESTION)]
 
 
 def explain_mistakes(request: Request, error: RequestValidationError) -> JSONResponse:
@@ -98,6 +68,7 @@ def create_app(out_dir: Path) -> FastAPI:
     con = duckdb.connect(str(release / "research.duckdb"), read_only=True)
     gate = Gate(con, log_file(out_dir))
     catalog = build_catalog(con)                                               # a release never changes
+    terms, limit = read_terms(CONFIG_DIR / "terms.csv"), RateLimit(ASKS_PER_MINUTE)
 
     @asynccontextmanager
     async def close_at_the_end(app: FastAPI) -> AsyncIterator[None]:
@@ -124,6 +95,27 @@ def create_app(out_dir: Path) -> FastAPI:
     def show_catalog() -> Catalog:
         """List the diagnoses, drugs and tests that can be used in a question."""
         return catalog
+
+    @app.get("/codes")
+    def codes(q: Annotated[str, Query(max_length=100)] = "") -> Catalog:
+        """Search the codes and names of diagnoses, drugs and tests of at least 10 patients. There are no counts."""
+        return catalog.search(q)
+
+    @app.post("/ask", response_model_exclude_none=True)
+    def ask(body: AskBody) -> AskReply:
+        """Turn a question in words into filters. Nothing is counted: check the readback, then send them to /count.
+
+        The question goes to a language model at Groq, so do not type anything about a real person.
+        """
+        key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not key:
+            raise HTTPException(503, ASK_IS_OFF)
+        if not limit.allow():
+            raise HTTPException(429, ASK_IS_BUSY)
+        try:
+            return make_filters(body.question, key, catalog, terms)
+        except ModelError:
+            raise HTTPException(502, ASK_FAILED) from None
 
     @app.get("/health")
     def health() -> dict[str, str]:
