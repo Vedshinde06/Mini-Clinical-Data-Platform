@@ -12,7 +12,7 @@ You need Git and Python 3.11 or newer. It was tested on Windows 11 with Python 3
 git clone https://github.com/Vedshinde06/Mini-Clinical-Data-Platform.git
 cd Mini-Clinical-Data-Platform
 python -m venv .venv
-Set-ExecutionPolicy -Scope Process RemoteSigned   # allows the next line, in this window only
+Set-ExecutionPolicy -Scope Process RemoteSigned -Force   # allows the next line, in this window only
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
