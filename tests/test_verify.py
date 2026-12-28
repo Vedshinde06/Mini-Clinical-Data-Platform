@@ -56,6 +56,18 @@ def test_other_tests_are_not_supported(published, question):
         recompute(published.data, question, TODAY)
 
 
+@pytest.mark.parametrize("change, name", [
+    ({"sex": "F"}, "sex"), ({"lab": {**RESEARCH["lab"], "unit": "%"}}, "unit"), ({"age_at_first_drug": {"mean": 18}}, "mean"),
+])
+def test_unknown_filter_is_not_ignored(published, change, name):
+    with pytest.raises(NotSupported, match=f"Not supported by verify: {name}."):
+        recompute(published.data, {**RESEARCH, **change}, TODAY)
+
+
+def test_unused_filter_does_no_harm(published):
+    assert recompute(published.data, {**RESEARCH, "sex": None}, TODAY) == 21
+
+
 def test_shares_no_code_with_the_pipeline():
     tree = ast.parse(Path(verify.__file__).read_text(encoding="utf-8"))
     modules = [node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]

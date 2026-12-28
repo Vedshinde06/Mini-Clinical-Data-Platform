@@ -12,11 +12,12 @@ from pathlib import Path
 
 HBA1C = "4548-4"
 DATE = re.compile(r"(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}:\d{2}Z)?", re.ASCII)
+SUPPORTED = {"diagnosis", "drug", "age_at_first_drug", "min", "max", "lab", "code", "op", "value", "when"}
 COMPARE = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
 
 
 class NotSupported(Exception):
-    """The question is not about HbA1c."""
+    """The question is not about HbA1c, or has a filter that this program does not know."""
 
 
 def readable_lines(path: Path) -> Iterator[str]:
@@ -144,6 +145,9 @@ def tested_patients(
 def recompute(data_dir: Path, question: dict, today: date) -> int:
     """Return the number of patients who match an HbA1c question, read directly from the CSV files."""
     lab, drug, ages = question.get("lab") or {}, question.get("drug"), question.get("age_at_first_drug")
+    used = {name for part in (question, lab, ages or {}) for name, value in part.items() if value is not None}
+    if used - SUPPORTED:
+        raise NotSupported(f"Not supported by verify: {', '.join(sorted(used - SUPPORTED))}.")
     if lab.get("code") != HBA1C:
         raise NotSupported("verify supports only questions with an HbA1c result (test 4548-4).")
     births = read_births(data_dir / "patients.csv", today)

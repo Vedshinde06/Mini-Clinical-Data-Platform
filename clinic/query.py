@@ -74,6 +74,7 @@ def load_question(path: Path) -> Question:
 # 2. Write a function here that returns the SQL for the patient_keys to keep, with ? for each value, and the values.
 # 3. Add the field and the function to FILTERS below.
 # 4. Add a case to test_each_filter_matters in tests/test_query.py.
+# 5. The verify command says "not supported" until recompute in clinic/verify.py knows the filter too.
 
 def diagnosis_filter(question: Question, schema: str) -> tuple[str, list]:
     """Keep patients with this diagnosis code."""
